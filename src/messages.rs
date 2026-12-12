@@ -7,6 +7,7 @@ pub const WM_APP_DROP_PATHS: u32 = WM_APP + 5;
 pub const WM_APP_PORTAL_CLOSED: u32 = WM_APP + 6;
 pub const WM_APP_COVER_READY: u32 = WM_APP + 7;
 pub const WM_APP_LIBRARY_UPDATED: u32 = WM_APP + 8;
+pub const WM_APP_FOLDER_CHANGED: u32 = WM_APP + 9;
 
 pub fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

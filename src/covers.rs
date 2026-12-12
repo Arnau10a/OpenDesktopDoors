@@ -31,6 +31,27 @@ pub fn covers_cache_dir() -> PathBuf {
     config_dir().join("covers")
 }
 
+pub fn matched_appids_path() -> PathBuf {
+    covers_cache_dir().join("matched_apps.json")
+}
+
+pub fn load_matched_appids() -> HashMap<String, Option<String>> {
+    let Ok(s) = fs::read_to_string(matched_appids_path()) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&s).unwrap_or_default()
+}
+
+fn save_matched_appids(map: &HashMap<String, Option<String>>) {
+    let p = matched_appids_path();
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(map) {
+        let _ = fs::write(p, json);
+    }
+}
+
 pub struct CoverCache {
     wic: Option<IWICImagingFactory>,
     bitmaps: HashMap<PathBuf, ID2D1Bitmap1>,
@@ -133,19 +154,24 @@ pub fn spawn_missing_cover_fetcher(
     controller_hwnd: HWND,
     pending: PendingCovers,
 ) {
-    let jobs: Vec<(String, String, bool, bool)> = games
+    let jobs: Vec<(String, String, Option<String>, bool, bool)> = games
         .iter()
         .filter_map(|g| {
-            let appid = g.steam_appid.as_ref()?;
             let need_cover = g.cover_path.is_none();
             let need_hero = g.hero_path.is_none();
             if need_cover || need_hero {
-                Some((g.id.clone(), appid.clone(), need_cover, need_hero))
+                Some((
+                    g.id.clone(),
+                    g.name.clone(),
+                    g.steam_appid.clone(),
+                    need_cover,
+                    need_hero,
+                ))
             } else {
                 None
             }
         })
-        .take(24)
+        .take(80)
         .collect();
 
     if jobs.is_empty() {
@@ -156,8 +182,30 @@ pub fn spawn_missing_cover_fetcher(
     std::thread::spawn(move || {
         let dir = covers_cache_dir();
         let _ = fs::create_dir_all(&dir);
+        let mut matched = load_matched_appids();
+        let mut matched_dirty = false;
 
-        for (game_id, appid, need_cover, need_hero) in jobs {
+        for (game_id, game_name, known_appid, need_cover, need_hero) in jobs {
+            let appid = match known_appid {
+                Some(a) => a,
+                None => {
+                    if let Some(cached) = matched.get(&game_id) {
+                        match cached {
+                            Some(a) => a.clone(),
+                            None => continue,
+                        }
+                    } else {
+                        let found = search_steam_appid(&game_name);
+                        matched.insert(game_id.clone(), found.clone());
+                        matched_dirty = true;
+                        match found {
+                            Some(a) => a,
+                            None => continue,
+                        }
+                    }
+                }
+            };
+
             let mut got_cover = None;
             let mut got_hero = None;
 
@@ -216,7 +264,47 @@ pub fn spawn_missing_cover_fetcher(
                 }
             }
         }
+
+        if matched_dirty {
+            save_matched_appids(&matched);
+        }
     });
+}
+
+#[derive(serde::Deserialize)]
+struct SteamStoreSearchResp {
+    items: Option<Vec<SteamStoreSearchItem>>,
+}
+
+#[derive(serde::Deserialize)]
+struct SteamStoreSearchItem {
+    id: u64,
+}
+
+fn search_steam_appid(game_name: &str) -> Option<String> {
+    let encoded = url_encode(game_name);
+    if encoded.is_empty() {
+        return None;
+    }
+    let path = format!("/api/storesearch/?term={encoded}&l=english&cc=us");
+    let bytes = winhttp_get("store.steampowered.com", &path)?;
+    let resp: SteamStoreSearchResp = serde_json::from_slice(&bytes).ok()?;
+    let first = resp.items?.into_iter().next()?;
+    Some(first.id.to_string())
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                out.push(b as char);
+            }
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
 }
 
 fn winhttp_get(host: &str, path: &str) -> Option<Vec<u8>> {

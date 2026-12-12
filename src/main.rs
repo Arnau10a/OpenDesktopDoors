@@ -4,6 +4,7 @@ mod config;
 mod covers;
 mod desktop_pin;
 mod dnd;
+mod fs_watch;
 mod hotkey;
 mod icons;
 mod launchers;
@@ -20,20 +21,22 @@ mod window;
 use config::{AppConfig, LayoutStyle, PortalConfig, PortalKind, PortalTheme, SortBy};
 use covers::{spawn_missing_cover_fetcher, PendingCovers};
 use desktop_pin::DesktopPinGuard;
+use fs_watch::FolderWatcher;
 use hotkey::{GlobalHotkey, HOTKEY_TOGGLE_FRONT_ID};
 use library::GameLibrary;
 use messages::{
-    to_wide_null, WM_APP_CONFIG_DIRTY, WM_APP_COVER_READY, WM_APP_LIBRARY_UPDATED,
-    WM_APP_PORTAL_CLOSED, WM_APP_TRAY, WM_APP_WIN_D_GUARD,
+    to_wide_null, WM_APP_CONFIG_DIRTY, WM_APP_COVER_READY, WM_APP_FOLDER_CHANGED,
+    WM_APP_LIBRARY_UPDATED, WM_APP_PORTAL_CLOSED, WM_APP_TRAY, WM_APP_WIN_D_GUARD,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use tray::{
-    TrayIcon, CMD_EXIT, CMD_NEW_CUSTOM_PORTAL, CMD_NEW_FAVORITES_PORTAL, CMD_NEW_INSTALLED_PORTAL,
-    CMD_NEW_RECENT_PORTAL, CMD_NEW_STATS_PORTAL, CMD_NEW_STEAM_PORTAL, CMD_OPEN_CONFIG_DIR,
-    CMD_RESCAN_LIBRARY, CMD_TOGGLE_FRONT, CMD_TOGGLE_STARTUP,
+    TrayIcon, CMD_ADD_GAME_FOLDER, CMD_EXIT, CMD_NEW_CUSTOM_PORTAL, CMD_NEW_FAVORITES_PORTAL,
+    CMD_NEW_INSTALLED_PORTAL, CMD_NEW_RECENT_PORTAL, CMD_NEW_STATS_PORTAL, CMD_NEW_STEAM_PORTAL,
+    CMD_OPEN_CONFIG_DIR, CMD_RESCAN_LIBRARY, CMD_TOGGLE_FRONT, CMD_TOGGLE_STARTUP,
 };
 use window::{apply_z_order_hwnd, is_bring_to_front, set_bring_to_front, PortalWindow};
 use windows::core::PCWSTR;
@@ -57,6 +60,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const CONTROLLER_CLASS: &str = "OpenDesktopDoorsController";
 const TIMER_WIN_D_RECHECK_1: usize = 101;
 const TIMER_WIN_D_RECHECK_2: usize = 102;
+const TIMER_FOLDER_RESCAN: usize = 103;
 
 struct AppState {
     hwnd: HWND,
@@ -65,6 +69,7 @@ struct AppState {
     library: Rc<RefCell<GameLibrary>>,
     pending_covers: PendingCovers,
     portals: Vec<Rc<RefCell<PortalWindow>>>,
+    watchers: Vec<FolderWatcher>,
     tray: Option<TrayIcon>,
     _hotkey: Option<GlobalHotkey>,
     _pin_guard: Option<DesktopPinGuard>,
@@ -87,6 +92,15 @@ impl AppState {
     fn refresh_all_portals(&self) {
         for p in &self.portals {
             p.borrow_mut().refresh_from_library();
+        }
+    }
+
+    fn restart_folder_watchers(&mut self) {
+        self.watchers.clear();
+        for dir in &self.config.game_folders {
+            if let Some(w) = FolderWatcher::start(dir.clone(), self.hwnd) {
+                self.watchers.push(w);
+            }
         }
     }
 
@@ -146,7 +160,7 @@ fn main() {
         RegisterClassExW(&wc);
 
         let cfg = config::load_or_default();
-        let library = Rc::new(RefCell::new(GameLibrary::load_and_scan()));
+        let library = Rc::new(RefCell::new(GameLibrary::load_and_scan(&cfg.game_folders)));
         let pending_covers: PendingCovers = Arc::new(Mutex::new(Vec::new()));
 
         let app = Rc::new(RefCell::new(AppState {
@@ -156,6 +170,7 @@ fn main() {
             library: Rc::clone(&library),
             pending_covers: Arc::clone(&pending_covers),
             portals: Vec::new(),
+            watchers: Vec::new(),
             tray: None,
             _hotkey: None,
             _pin_guard: None,
@@ -192,6 +207,7 @@ fn main() {
                 cfg.hotkey_vk,
             ));
             state._pin_guard = Some(DesktopPinGuard::install(ctrl_hwnd));
+            state.restart_folder_watchers();
 
             for portal_cfg in cfg.portals {
                 if let Some(p) =
@@ -213,6 +229,27 @@ fn main() {
 
         app.borrow_mut().save_current_config();
         OleUninitialize();
+    }
+}
+
+fn pick_folder_dialog(owner: HWND) -> Option<PathBuf> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    };
+    unsafe {
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let opts = dialog.GetOptions().ok()?;
+        dialog.SetOptions(opts | FOS_PICKFOLDERS).ok()?;
+        if dialog.Show(Some(owner)).is_err() {
+            return None;
+        }
+        let item = dialog.GetResult().ok()?;
+        let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path_str = pwstr.to_string().ok()?;
+        CoTaskMemFree(Some(pwstr.0 as *const c_void));
+        Some(PathBuf::from(path_str))
     }
 }
 
@@ -268,6 +305,10 @@ unsafe extern "system" fn controller_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_APP_FOLDER_CHANGED => {
+            let _ = SetTimer(Some(hwnd), TIMER_FOLDER_RESCAN, 900, None);
+            LRESULT(0)
+        }
         WM_TIMER => {
             if wparam.0 == TIMER_WIN_D_RECHECK_1 || wparam.0 == TIMER_WIN_D_RECHECK_2 {
                 let _ = KillTimer(Some(hwnd), wparam.0);
@@ -277,6 +318,19 @@ unsafe extern "system" fn controller_wnd_proc(
                         apply_z_order_hwnd(h);
                     }
                 }
+            } else if wparam.0 == TIMER_FOLDER_RESCAN {
+                let _ = KillTimer(Some(hwnd), TIMER_FOLDER_RESCAN);
+                let state = rc_clone.borrow();
+                state
+                    .library
+                    .borrow_mut()
+                    .rescan(&state.config.game_folders);
+                state.refresh_all_portals();
+                spawn_missing_cover_fetcher(
+                    &state.library.borrow().games,
+                    hwnd,
+                    Arc::clone(&state.pending_covers),
+                );
             }
             LRESULT(0)
         }
@@ -392,9 +446,32 @@ unsafe extern "system" fn controller_wnd_proc(
                             SortBy::Playtime,
                         );
                     }
+                    Some(CMD_ADD_GAME_FOLDER) => {
+                        if let Some(folder) = pick_folder_dialog(hwnd) {
+                            let mut state = rc_clone.borrow_mut();
+                            if !state.config.game_folders.contains(&folder) {
+                                state.config.game_folders.push(folder);
+                                state.save_current_config();
+                                state.restart_folder_watchers();
+                            }
+                            state
+                                .library
+                                .borrow_mut()
+                                .rescan(&state.config.game_folders);
+                            state.refresh_all_portals();
+                            spawn_missing_cover_fetcher(
+                                &state.library.borrow().games,
+                                hwnd,
+                                Arc::clone(&state.pending_covers),
+                            );
+                        }
+                    }
                     Some(CMD_RESCAN_LIBRARY) => {
                         let state = rc_clone.borrow();
-                        state.library.borrow_mut().rescan();
+                        state
+                            .library
+                            .borrow_mut()
+                            .rescan(&state.config.game_folders);
                         state.refresh_all_portals();
                         spawn_missing_cover_fetcher(
                             &state.library.borrow().games,

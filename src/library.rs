@@ -1,5 +1,5 @@
 use crate::config::{config_dir, PortalKind, SortBy};
-use crate::launchers::{scan_epic_games, scan_steam_games};
+use crate::launchers::{scan_epic_games, scan_local_game_folders, scan_steam_games};
 use crate::playnite_db::{default_playnite_library_dir, load_playnite_library};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -54,17 +54,17 @@ pub struct GameLibrary {
 }
 
 impl GameLibrary {
-    pub fn load_and_scan() -> Self {
+    pub fn load_and_scan(game_folders: &[PathBuf]) -> Self {
         let saved = load_saved_state();
         let mut lib = Self {
             games: Vec::new(),
             saved,
         };
-        lib.rescan();
+        lib.rescan(game_folders);
         lib
     }
 
-    pub fn rescan(&mut self) {
+    pub fn rescan(&mut self, game_folders: &[PathBuf]) {
         let mut by_key: HashMap<String, GameEntry> = HashMap::new();
 
         // 1. Load Playnite library first (richest metadata: genres, devs, covers, heroes, scores)
@@ -222,13 +222,51 @@ impl GameLibrary {
             }
         }
 
-        // 4. Add custom dropped games
+        // 4. Scan local game folders (e.g. D:\Games)
+        for lg in scan_local_game_folders(game_folders) {
+            if let Some(existing) = by_key.get_mut(&lg.id) {
+                existing.is_installed = true;
+                if existing.icon_path.is_none() {
+                    existing.icon_path = lg.icon_path;
+                }
+            } else {
+                by_key.insert(
+                    lg.id.clone(),
+                    GameEntry {
+                        id: lg.id,
+                        name: lg.name,
+                        launcher: lg.launcher,
+                        steam_appid: None,
+                        launch_target: lg.launch_target,
+                        install_dir: lg.install_dir,
+                        cover_path: None,
+                        hero_path: None,
+                        icon_path: lg.icon_path,
+                        watch_processes: lg.watch_processes,
+                        genres: Vec::new(),
+                        developers: Vec::new(),
+                        platforms: vec!["PC (Windows)".to_string()],
+                        release_year: None,
+                        community_score: None,
+                        playtime_secs: 0,
+                        play_count: 0,
+                        last_played_unix: 0,
+                        added_unix: 0,
+                        is_installed: true,
+                        favorite: false,
+                    },
+                );
+            }
+        }
+
+        // 5. Add custom dropped games
         for cg in &self.saved.custom_games {
             by_key.entry(cg.id.clone()).or_insert_with(|| cg.clone());
         }
 
-        // 5. Apply cached Steam covers downloaded by OpenDesktopDoors + user overrides
+        // 6. Apply cached Steam covers & matched covers + user overrides
         let covers_dir = crate::covers::covers_cache_dir();
+        let matched = crate::covers::load_matched_appids();
         let mut list: Vec<GameEntry> = by_key
             .into_values()
             .filter_map(|mut g| {
@@ -241,6 +279,11 @@ impl GameLibrary {
                     g.last_played_unix = g.last_played_unix.max(ov.last_played_unix);
                     if let Some(fav) = ov.favorite {
                         g.favorite = fav;
+                    }
+                }
+                if g.steam_appid.is_none() {
+                    if let Some(Some(aid)) = matched.get(&g.id) {
+                        g.steam_appid = Some(aid.clone());
                     }
                 }
                 if g.cover_path.is_none() {

@@ -411,6 +411,232 @@ pub fn scan_epic_games() -> Vec<DetectedGame> {
     out
 }
 
+// --- Local Game Folders (e.g. D:\Games) ---
+
+pub fn scan_local_game_folders(folders: &[PathBuf]) -> Vec<DetectedGame> {
+    let mut out = Vec::new();
+    for root in folders {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(raw_name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if raw_name.starts_with('.') || raw_name.eq_ignore_ascii_case("DATA") {
+                continue;
+            }
+            let clean_name = clean_game_folder_name(raw_name);
+            let Some(exe) = find_best_game_exe(&path, &clean_name) else {
+                continue;
+            };
+            let exe_name = exe
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.to_string())
+                .into_iter()
+                .collect();
+            let id = format!("local:{}", exe.to_string_lossy().to_lowercase());
+            out.push(DetectedGame {
+                id,
+                name: clean_name,
+                launcher: "PC".to_string(),
+                steam_appid: None,
+                launch_target: exe.to_string_lossy().into_owned(),
+                install_dir: Some(path),
+                cover_path: None,
+                hero_path: None,
+                icon_path: Some(exe),
+                watch_processes: exe_name,
+                playtime_secs: 0,
+                last_played_unix: 0,
+            });
+        }
+    }
+    out
+}
+
+pub fn clean_game_folder_name(raw: &str) -> String {
+    let mut s = raw.to_string();
+
+    // Remove bracketed/parenthesized tags like [FitGirl], [DODI], (v1.2), [00050000...]
+    for (open, close) in [('[', ']'), ('(', ')')] {
+        while let Some(start) = s.find(open) {
+            if let Some(rel_end) = s[start..].find(close) {
+                s.replace_range(start..=start + rel_end, " ");
+            } else {
+                break;
+            }
+        }
+    }
+
+    // Strip common release/repack suffixes
+    for marker in [
+        "-SteamRIP.com",
+        "SteamRIP.com",
+        "SteamRIP",
+        "_ElEnemigos",
+        "ElEnemigos",
+        "ElAmigos",
+        "FitGirl",
+        "DODI",
+        "CODEX",
+        "RUNE",
+        "TENOKE",
+        "FLT",
+        "EMPRESS",
+        ".Build.",
+        "Build.",
+    ] {
+        if let Some(idx) = s.to_ascii_lowercase().find(&marker.to_ascii_lowercase()) {
+            s.truncate(idx);
+        }
+    }
+
+    // Strip trailing `_b12345678` build numbers
+    if let Some(idx) = s.rfind("_b") {
+        if s[idx + 2..].chars().all(|c| c.is_ascii_digit()) && s.len() > idx + 2 {
+            s.truncate(idx);
+        }
+    }
+
+    let cleaned = s.replace(['.', '_'], " ").replace('-', " ");
+    let collapsed: Vec<&str> = cleaned.split_whitespace().collect();
+    let result = collapsed.join(" ");
+    if result.is_empty() {
+        raw.to_string()
+    } else {
+        result
+    }
+}
+
+fn find_best_game_exe(dir: &Path, clean_name: &str) -> Option<PathBuf> {
+    let mut candidates: Vec<(PathBuf, usize, u64)> = Vec::new();
+    collect_exe_candidates(dir, 0, 3, &mut candidates);
+    if candidates.is_empty() {
+        return None;
+    }
+
+    let name_tokens: Vec<String> = clean_name
+        .split_whitespace()
+        .map(|w| w.to_ascii_lowercase())
+        .filter(|w| w.len() >= 3)
+        .collect();
+    let compact_name: String = clean_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+
+    candidates.sort_by_key(|(path, depth, size)| {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let compact_stem: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+
+        let mut score: i64 = 0;
+        // Prefer shallower executables
+        score += (4_i64 - *depth as i64) * 40;
+        // Strong boost if exe name matches folder name
+        if !compact_name.is_empty()
+            && (compact_stem.contains(&compact_name) || compact_name.contains(&compact_stem))
+        {
+            score += 120;
+        }
+        for tok in &name_tokens {
+            if stem.contains(tok.as_str()) {
+                score += 35;
+            }
+        }
+        if stem == "game" || stem == "launcher" || stem == "start" {
+            score += 15;
+        }
+        if stem.contains("shipping") {
+            score -= 10;
+        }
+        // Tie-break with file size (larger exe is usually main binary)
+        score += (*size / (1024 * 1024)).min(30) as i64;
+
+        std::cmp::Reverse((score, *size))
+    });
+
+    candidates.into_iter().next().map(|(p, _, _)| p)
+}
+
+fn collect_exe_candidates(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    out: &mut Vec<(PathBuf, usize, u64)>,
+) {
+    if depth > max_depth {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            let dname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                dname.as_str(),
+                "_redist" | "redist" | "commonredist" | "_commonredist" | "directx" | "support"
+            ) {
+                continue;
+            }
+            collect_exe_candidates(&path, depth + 1, max_depth, out);
+        } else if ft.is_file() {
+            let is_exe = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("exe"))
+                .unwrap_or(false);
+            if !is_exe {
+                continue;
+            }
+            let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if is_ignored_helper_exe(&fname) {
+                continue;
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            out.push((path, depth, size));
+        }
+    }
+}
+
+fn is_ignored_helper_exe(fname_lower: &str) -> bool {
+    const IGNORED_SUBSTRS: &[&str] = &[
+        "unins",
+        "crashhandler",
+        "crashreporter",
+        "crashreport",
+        "dxwebsetup",
+        "dotnetfx",
+        "vcredist",
+        "vc_redist",
+        "oalinst",
+        "quicksfv",
+        "createdump",
+        "notification_helper",
+        "dedicatedserver",
+        "cleaner-",
+        "prereq",
+        "redist",
+        "setup",
+    ];
+    IGNORED_SUBSTRS.iter().any(|s| fname_lower.contains(s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,5 +681,25 @@ mod tests {
         let mut stats = HashMap::new();
         parse_localconfig_apps(vdf, &mut stats);
         assert_eq!(stats.get("367520"), Some(&(420, 1_730_000_000)));
+    }
+
+    #[test]
+    fn cleans_repack_folder_names_cleanly() {
+        assert_eq!(
+            clean_game_folder_name("Alchemy-Factory-SteamRIP.com"),
+            "Alchemy Factory"
+        );
+        assert_eq!(
+            clean_game_folder_name("Fortune Mill_b23571236_ElEnemigos"),
+            "Fortune Mill"
+        );
+        assert_eq!(
+            clean_game_folder_name("Megabonk.Build.20164772"),
+            "Megabonk"
+        );
+        assert_eq!(
+            clean_game_folder_name("Bandit.Simulator.TD"),
+            "Bandit Simulator TD"
+        );
     }
 }

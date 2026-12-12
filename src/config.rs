@@ -94,7 +94,18 @@ pub struct AppConfig {
     pub hotkey_vk: u32,
     #[serde(default = "default_hotkey_mods")]
     pub hotkey_mods: u32,
+    #[serde(default = "default_game_folders")]
+    pub game_folders: Vec<PathBuf>,
     pub portals: Vec<PortalConfig>,
+}
+
+fn default_game_folders() -> Vec<PathBuf> {
+    let d_games = PathBuf::from(r"D:\Games");
+    if d_games.exists() {
+        vec![d_games]
+    } else {
+        Vec::new()
+    }
 }
 
 fn default_theme_version() -> u32 {
@@ -115,6 +126,7 @@ impl Default for AppConfig {
             theme_version: default_theme_version(),
             hotkey_vk: default_hotkey_vk(),
             hotkey_mods: default_hotkey_mods(),
+            game_folders: default_game_folders(),
             portals: vec![
                 PortalConfig {
                     id: "portal-recent".to_string(),

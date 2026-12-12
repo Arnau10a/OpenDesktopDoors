@@ -1324,7 +1324,7 @@ mod tests {
             let _ = OleInitialize(None);
             let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
             PortalWindow::register_class(hinst);
-            let lib = Rc::new(RefCell::new(GameLibrary::load_and_scan()));
+            let lib = Rc::new(RefCell::new(GameLibrary::load_and_scan(&[])));
             let cfg = PortalConfig {
                 id: "test-collapse".into(),
                 title: "Test".into(),
