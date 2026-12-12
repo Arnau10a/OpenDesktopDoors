@@ -427,6 +427,9 @@ impl PortalWindow {
         }
 
         shell_open_str(self.hwnd, &game.launch_target);
+        if !game.watch_processes.is_empty() {
+            spawn_process_playtime_watcher(game.id, game.watch_processes, self.controller_hwnd);
+        }
     }
 
     fn handle_drop_paths(&mut self, paths: Vec<PathBuf>) {
@@ -535,6 +538,84 @@ fn shell_open_str(owner: HWND, target: &str) {
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
+    }
+}
+
+fn spawn_process_playtime_watcher(
+    game_id: String,
+    process_names: Vec<String>,
+    controller_hwnd: HWND,
+) {
+    let ctrl_raw = controller_hwnd.0 as isize;
+    std::thread::spawn(move || {
+        // Wait up to 60s for the launcher (e.g. Epic) to start one of the game processes.
+        let mut seen = false;
+        for _ in 0..30 {
+            if is_any_process_running(&process_names) {
+                seen = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        if !seen {
+            return;
+        }
+
+        let started = Instant::now();
+        while is_any_process_running(&process_names) {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+
+        let secs = started.elapsed().as_secs();
+        if secs > 0 {
+            let payload = Box::new((game_id, secs));
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(ctrl_raw as *mut _)),
+                    WM_APP_LIBRARY_UPDATED,
+                    WPARAM(1),
+                    LPARAM(Box::into_raw(payload) as isize),
+                );
+            }
+        }
+    });
+}
+
+fn is_any_process_running(targets: &[String]) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = false;
+        if Process32FirstW(snap, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let exe_name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                if targets.iter().any(|t| t.eq_ignore_ascii_case(&exe_name)) {
+                    found = true;
+                    break;
+                }
+                if Process32NextW(snap, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        found
     }
 }
 

@@ -18,6 +18,8 @@ pub struct DetectedGame {
     pub install_dir: Option<PathBuf>,
     pub cover_path: Option<PathBuf>,
     pub hero_path: Option<PathBuf>,
+    pub icon_path: Option<PathBuf>,
+    pub watch_processes: Vec<String>,
     pub playtime_secs: u64,
     pub last_played_unix: i64,
 }
@@ -71,6 +73,8 @@ pub fn scan_steam_games() -> Vec<DetectedGame> {
                 install_dir,
                 cover_path,
                 hero_path,
+                icon_path: None,
+                watch_processes: Vec::new(),
                 playtime_secs: playtime_mins * 60,
                 last_played_unix: last_played,
             });
@@ -306,6 +310,9 @@ struct EpicManifest {
     catalog_namespace: Option<String>,
     catalog_item_id: Option<String>,
     install_location: Option<String>,
+    launch_executable: Option<String>,
+    main_window_process_name: Option<String>,
+    process_names: Option<Vec<String>>,
     #[serde(rename = "bIsIncompleteInstall")]
     is_incomplete: Option<bool>,
     app_categories: Option<Vec<String>>,
@@ -352,6 +359,38 @@ pub fn scan_epic_games() -> Vec<DetectedGame> {
             continue;
         };
 
+        let install_dir = item.install_location.map(PathBuf::from);
+        let icon_path = install_dir
+            .as_ref()
+            .zip(item.launch_executable.as_ref())
+            .map(|(dir, exe)| dir.join(exe.replace('/', "\\")))
+            .filter(|p| p.exists());
+
+        let mut watch_processes = Vec::new();
+        if let Some(main_proc) = item.main_window_process_name {
+            if !main_proc.is_empty() {
+                watch_processes.push(main_proc);
+            }
+        }
+        if let Some(procs) = item.process_names {
+            for p in procs {
+                if !p.is_empty() && !watch_processes.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
+                    watch_processes.push(p);
+                }
+            }
+        }
+        if let Some(ref exe) = item.launch_executable {
+            if let Some(fname) = Path::new(exe).file_name().and_then(|n| n.to_str()) {
+                if !fname.is_empty()
+                    && !watch_processes
+                        .iter()
+                        .any(|x| x.eq_ignore_ascii_case(fname))
+                {
+                    watch_processes.push(fname.to_string());
+                }
+            }
+        }
+
         out.push(DetectedGame {
             id: format!("epic:{app_name}"),
             name,
@@ -360,9 +399,11 @@ pub fn scan_epic_games() -> Vec<DetectedGame> {
             launch_target: format!(
                 "com.epicgames.launcher://apps/{ns}%3A{cid}%3A{app_name}?action=launch&silent=true"
             ),
-            install_dir: item.install_location.map(PathBuf::from),
+            install_dir,
             cover_path: None,
             hero_path: None,
+            icon_path,
+            watch_processes,
             playtime_secs: 0,
             last_played_unix: 0,
         });

@@ -18,6 +18,8 @@ pub struct GameEntry {
     pub cover_path: Option<PathBuf>,
     pub hero_path: Option<PathBuf>,
     pub icon_path: Option<PathBuf>,
+    #[serde(default)]
+    pub watch_processes: Vec<String>,
     pub genres: Vec<String>,
     pub developers: Vec<String>,
     pub platforms: Vec<String>,
@@ -111,6 +113,7 @@ impl GameLibrary {
                     cover_path: pg.cover_path,
                     hero_path: pg.background_path,
                     icon_path: pg.icon_path,
+                    watch_processes: Vec::new(),
                     genres: pg.genres,
                     developers: pg.developers,
                     platforms: pg.platforms,
@@ -158,6 +161,7 @@ impl GameLibrary {
                         cover_path: sg.cover_path,
                         hero_path: sg.hero_path,
                         icon_path: None,
+                        watch_processes: sg.watch_processes,
                         genres: Vec::new(),
                         developers: Vec::new(),
                         platforms: vec!["PC (Windows)".to_string()],
@@ -181,6 +185,12 @@ impl GameLibrary {
                 if existing.install_dir.is_none() {
                     existing.install_dir = eg.install_dir;
                 }
+                if existing.icon_path.is_none() {
+                    existing.icon_path = eg.icon_path;
+                }
+                if existing.watch_processes.is_empty() {
+                    existing.watch_processes = eg.watch_processes;
+                }
                 existing.launch_target = eg.launch_target;
             } else {
                 by_key.insert(
@@ -194,7 +204,8 @@ impl GameLibrary {
                         install_dir: eg.install_dir,
                         cover_path: None,
                         hero_path: None,
-                        icon_path: None,
+                        icon_path: eg.icon_path,
+                        watch_processes: eg.watch_processes,
                         genres: Vec::new(),
                         developers: Vec::new(),
                         platforms: vec!["PC (Windows)".to_string()],
@@ -389,6 +400,7 @@ impl GameLibrary {
             cover_path: None,
             hero_path: None,
             icon_path: Some(path),
+            watch_processes: Vec::new(),
             genres: Vec::new(),
             developers: Vec::new(),
             platforms: vec!["PC (Windows)".to_string()],
