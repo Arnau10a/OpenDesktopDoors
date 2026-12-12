@@ -537,23 +537,33 @@ impl PortalRenderer {
             // 3. Body content (Stats ring OR Hero + Cards/List)
             if state.height > HEADER_HEIGHT + 12.0 {
                 if state.layout.is_stats {
-                    self.draw_stats_portal(ctx, state, &text_white, &text_muted, &dark_plum_brush)?;
+                    if state.height > HEADER_HEIGHT + 40.0 {
+                        self.draw_stats_portal(
+                            ctx,
+                            state,
+                            &text_white,
+                            &text_muted,
+                            &dark_plum_brush,
+                        )?;
+                    }
                 } else {
                     // Featured Coral-Crimson Hero Banner (like Valorant in reference)
                     if let Some(hr) = state.layout.hero_rect {
-                        let sel_game = state
-                            .selected_index
-                            .and_then(|i| state.games.get(i))
-                            .or_else(|| state.games.first());
-                        if let Some(g) = sel_game {
-                            self.draw_featured_hero_card(
-                                ctx,
-                                state,
-                                hr,
-                                g,
-                                &text_white,
-                                &coral_brush,
-                            )?;
+                        if state.height > hr.bottom + 4.0 {
+                            let sel_game = state
+                                .selected_index
+                                .and_then(|i| state.games.get(i))
+                                .or_else(|| state.games.first());
+                            if let Some(g) = sel_game {
+                                self.draw_featured_hero_card(
+                                    ctx,
+                                    state,
+                                    hr,
+                                    g,
+                                    &text_white,
+                                    &coral_brush,
+                                )?;
+                            }
                         }
                     }
 
@@ -564,74 +574,79 @@ impl PortalRenderer {
                         right: state.width - 2.0,
                         bottom: state.height - 6.0,
                     };
-                    ctx.PushAxisAlignedClip(&clip_r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    if clip_r.bottom > clip_r.top + 4.0 {
+                        ctx.PushAxisAlignedClip(&clip_r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-                    if state.games.is_empty() {
-                        let msg = to_wide_null("No hay juegos — arrastra .exe o .lnk aquí");
-                        ctx.DrawText(
-                            &msg[..msg.len() - 1],
-                            &self.empty_fmt,
-                            &clip_r,
-                            &text_muted,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                            Default::default(),
-                        );
-                    } else {
-                        match state.layout.style {
-                            LayoutStyle::Cards => {
-                                self.draw_cards_grid(
-                                    ctx,
-                                    state,
-                                    &clip_r,
-                                    &text_white,
-                                    &text_muted,
-                                    &coral_brush,
-                                )?;
-                            }
-                            LayoutStyle::CompactList => {
-                                self.draw_compact_list(
-                                    ctx,
-                                    state,
-                                    &clip_r,
-                                    &text_white,
-                                    &text_muted,
-                                    &coral_brush,
-                                )?;
+                        if state.games.is_empty() {
+                            let msg = to_wide_null("No hay juegos — arrastra .exe o .lnk aquí");
+                            ctx.DrawText(
+                                &msg[..msg.len() - 1],
+                                &self.empty_fmt,
+                                &clip_r,
+                                &text_muted,
+                                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                                Default::default(),
+                            );
+                        } else {
+                            match state.layout.style {
+                                LayoutStyle::Cards => {
+                                    self.draw_cards_grid(
+                                        ctx,
+                                        state,
+                                        &clip_r,
+                                        &text_white,
+                                        &text_muted,
+                                        &coral_brush,
+                                    )?;
+                                }
+                                LayoutStyle::CompactList => {
+                                    self.draw_compact_list(
+                                        ctx,
+                                        state,
+                                        &clip_r,
+                                        &text_white,
+                                        &text_muted,
+                                        &coral_brush,
+                                    )?;
+                                }
                             }
                         }
-                    }
 
-                    ctx.PopAxisAlignedClip();
+                        ctx.PopAxisAlignedClip();
+                    }
 
                     // Subtle scrollbar
                     if state.layout.max_scroll > 0.0 && state.layout.total_content_height > 0.0 {
                         let track_top = state.layout.grid_top + 4.0;
-                        let track_h = (state.height - track_top - 14.0).max(20.0);
-                        let visible_h = (state.height - state.layout.grid_top).max(1.0);
-                        let thumb_h = (track_h * (visible_h / state.layout.total_content_height))
-                            .clamp(22.0, track_h);
-                        let ratio = (state.scroll_y / state.layout.max_scroll).clamp(0.0, 1.0);
-                        let thumb_top = track_top + (track_h - thumb_h) * ratio;
-                        let sb_brush = ctx.CreateSolidColorBrush(
-                            &D2D1_COLOR_F {
-                                r: 1.0,
-                                g: 0.75,
-                                b: 0.75,
-                                a: 0.25,
-                            },
-                            None,
-                        )?;
-                        let sb_rect = D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F {
-                                left: state.width - 7.5,
-                                top: thumb_top,
-                                right: state.width - 4.0,
-                                bottom: thumb_top + thumb_h,
-                            },
-                            radiusX: 1.75,
-                            radiusY: 1.75,
-                        };
-                        ctx.FillRoundedRectangle(&sb_rect, &sb_brush);
+                        let track_h = state.height - track_top - 14.0;
+                        if track_h >= 24.0 {
+                            let visible_h = (state.height - state.layout.grid_top).max(1.0);
+                            let thumb_h = (track_h
+                                * (visible_h / state.layout.total_content_height))
+                                .clamp(22.0, track_h);
+                            let ratio = (state.scroll_y / state.layout.max_scroll).clamp(0.0, 1.0);
+                            let thumb_top = track_top + (track_h - thumb_h) * ratio;
+                            let sb_brush = ctx.CreateSolidColorBrush(
+                                &D2D1_COLOR_F {
+                                    r: 1.0,
+                                    g: 0.75,
+                                    b: 0.75,
+                                    a: 0.25,
+                                },
+                                None,
+                            )?;
+                            let sb_rect = D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F {
+                                    left: state.width - 7.5,
+                                    top: thumb_top,
+                                    right: state.width - 4.0,
+                                    bottom: thumb_top + thumb_h,
+                                },
+                                radiusX: 1.75,
+                                radiusY: 1.75,
+                            };
+                            ctx.FillRoundedRectangle(&sb_rect, &sb_brush);
+                        }
                     }
                 }
             }

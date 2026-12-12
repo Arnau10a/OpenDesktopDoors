@@ -1226,3 +1226,76 @@ unsafe fn show_portal_menu(
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{LayoutStyle, PortalTheme, SortBy};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Ole::OleInitialize;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    };
+
+    #[test]
+    fn collapse_and_expand_animation_smoke() {
+        unsafe {
+            let _ = OleInitialize(None);
+            let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+            PortalWindow::register_class(hinst);
+            let lib = Rc::new(RefCell::new(GameLibrary::load_and_scan()));
+            let cfg = PortalConfig {
+                id: "test-collapse".into(),
+                title: "Test".into(),
+                kind: PortalKind::Recent,
+                sort_by: SortBy::LastPlayed,
+                layout_style: LayoutStyle::Cards,
+                x: 40,
+                y: 40,
+                width: 420,
+                expanded_height: 360,
+                collapsed: false,
+                auto_collapse: false,
+                show_details: true,
+                theme: PortalTheme::default(),
+            };
+            let win = PortalWindow::spawn(hinst, HWND::default(), lib, cfg).expect("spawn failed");
+
+            // Trigger collapse
+            win.borrow_mut().set_collapsed(true);
+
+            let start = Instant::now();
+            let mut msg = MSG::default();
+            while start.elapsed().as_secs_f32() < 2.0 {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                if !win.borrow().animating {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            assert!(!win.borrow().animating, "collapse animation did not settle");
+
+            // Trigger expand back
+            win.borrow_mut().set_collapsed(false);
+            let start2 = Instant::now();
+            while start2.elapsed().as_secs_f32() < 2.0 {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                if !win.borrow().animating {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            assert!(!win.borrow().animating, "expand animation did not settle");
+
+            let hwnd = win.borrow().hwnd;
+            drop(win);
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
