@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINEVENT_SKIPOWNPROCESS,
 };
 
-const STATS_DIR: &str = r"C:\Users\arnau\Desktop\Games\Stats";
+const STATS_DIR: &str = r"C:\Users\arnau\Desktop\Games\Stats\Sistema";
 const GAMES_ROOT: &str = r"D:\Games";
 /// Local timezone offset applied when bucketing sessions into YYYY-MM-DD (CET = +1h).
 const TZ_OFFSET_SECS: i64 = 3600;
