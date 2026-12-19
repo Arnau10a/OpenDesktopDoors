@@ -1054,14 +1054,10 @@ const STATS_HTML_TEMPLATE: &str = r##"<!DOCTYPE html>
   .hm-scale i.l3 { background: var(--heat-3); }
   .hm-scale i.l4 { background: var(--heat-4); }
 
-  /* Weekday bars */
-  .wd-list { display: flex; flex-direction: column; gap: 10px; }
-  .wd-row { display: grid; grid-template-columns: 32px 1fr 56px; align-items: center; gap: 10px; font-size: 12px; }
-  .wd-lbl { color: var(--text-2); font-weight: 500; }
-  .wd-track { height: 8px; border-radius: 999px; background: var(--heat-0); overflow: hidden; }
-  .wd-fill { height: 100%; border-radius: 999px; background: var(--accent); opacity: 0.72; transition: width 0.35s ease; }
-  .wd-fill.peak { opacity: 1; }
-  .wd-val { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  /* Weekday curve */
+  .wd-chart { position: relative; width: 100%; height: 156px; }
+  .wd-chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .wd-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11px; color: var(--text-3); }
 
   /* Featured #1 Spotlight + Insights */
   .spotlight-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; }
@@ -1254,10 +1250,11 @@ const STATS_HTML_TEMPLATE: &str = r##"<!DOCTYPE html>
       <div class="card-head">
         <div>
           <div class="card-title">Por día de la semana</div>
-          <div class="card-sub">Histórico acumulado</div>
+          <div class="card-sub" id="wdSub">Todo el periodo</div>
         </div>
       </div>
-      <div class="wd-list" id="weekdayList"></div>
+      <div class="wd-chart" id="weekdayList"></div>
+      <div class="wd-meta" id="wdMeta"></div>
     </div>
   </section>
 
@@ -1427,6 +1424,36 @@ function aggregateDaily(games) {
   }
   return agg;
 }
+function filterDailyByPeriod(agg, mode) {
+  if (mode === "all") return agg;
+  const t = todayStart();
+  const todayKey = localDateKey(t);
+  const out = {};
+  if (mode === "today") {
+    if (agg[todayKey]) out[todayKey] = agg[todayKey];
+    return out;
+  }
+  const cutoff = new Date(t);
+  if (mode === "week") cutoff.setDate(cutoff.getDate() - 6);
+  else if (mode === "month") cutoff.setDate(1);
+  const cutKey = localDateKey(cutoff);
+  for (const [k, v] of Object.entries(agg)) {
+    if (k >= cutKey && k <= todayKey && v > 0) out[k] = v;
+  }
+  return out;
+}
+function smoothMonotonePath(pts, baseY) {
+  if (pts.length < 2) return "";
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1], p1 = pts[i];
+    const dx = (p1.x - p0.x) * 0.45;
+    const cy0 = Math.min(baseY, p0.y);
+    const cy1 = Math.min(baseY, p1.y);
+    d += ` C${p0.x + dx},${cy0} ${p1.x - dx},${cy1} ${p1.x},${cy1}`;
+  }
+  return d;
+}
 function computeStreaks(agg) {
   const keys = Object.keys(agg).filter(k => agg[k] > 0).sort();
   if (!keys.length) return { current: 0, best: 0, activeDays: 0 };
@@ -1561,17 +1588,13 @@ function renderActivityChart(agg) {
   } else {
     const step = buckets.length > 1 ? cw / (buckets.length - 1) : cw;
     const pts = buckets.map((b, i) => ({ x: padL + i * step, y: padT + ch - (b.value / maxV) * ch, ...b }));
-    let linePath = `M${pts[0].x},${pts[0].y}`;
-    for (let i = 1; i < pts.length; i++) {
-      const p0 = pts[i - 1], p1 = pts[i];
-      const mx = (p0.x + p1.x) / 2;
-      linePath += ` C${mx},${p0.y} ${mx},${p1.y} ${p1.x},${p1.y}`;
-    }
-    const areaPath = `${linePath} L${pts[pts.length - 1].x},${padT + ch} L${pts[0].x},${padT + ch} Z`;
+    const baseY = padT + ch;
+    const linePath = smoothMonotonePath(pts, baseY);
+    const areaPath = `${linePath} L${pts[pts.length - 1].x},${baseY} L${pts[0].x},${baseY} Z`;
     const dots = pts.map(p => `
       <g data-tt="${esc(p.full)}" data-ts="${fmtTime(p.value)}">
         <circle cx="${p.x}" cy="${p.y}" r="14" fill="transparent"/>
-        <circle class="area-dot" cx="${p.x}" cy="${p.y}" r="${p.isToday ? 4.5 : 3.5}" fill="${p.value > 0 ? 'var(--accent)' : 'var(--surface-2)'}" stroke="var(--surface)" stroke-width="2"/>
+        <circle class="area-dot" cx="${p.x}" cy="${p.y}" r="${p.isToday ? 4.5 : 3.5}" fill="${p.value > 0 ? 'var(--accent)' : 'var(--surface-2)'}" stroke="${p.value > 0 ? 'var(--surface)' : 'var(--accent)'}" stroke-width="2"/>
         <text class="axis-lbl" x="${p.x}" y="${H - 10}" text-anchor="middle" style="fill:${p.isToday ? 'var(--text)' : 'var(--text-3)'}">${esc(p.label)}</text>
       </g>`).join("");
     body = `
@@ -1582,7 +1605,7 @@ function renderActivityChart(agg) {
         </linearGradient>
       </defs>
       <path d="${areaPath}" fill="url(#areaGrad)"/>
-      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
       ${dots}`;
   }
 
@@ -1688,23 +1711,89 @@ function renderHeatmap(agg) {
   bindTooltips(el);
 }
 
-function renderWeekdays(agg) {
+function renderWeekdays(periodAgg, mode) {
+  const now = new Date();
+  const subNames = {
+    all: "Todo el registro diario",
+    month: `Este mes (${MONTHS_ES[now.getMonth()]})`,
+    week: "Últimos 7 días",
+    today: "Solo hoy"
+  };
+  document.getElementById("wdSub").textContent = subNames[mode] || subNames.all;
+
   const totals = [0,0,0,0,0,0,0];
-  for (const [k, v] of Object.entries(agg)) totals[parseDateKey(k).getDay()] += v;
-  const maxV = Math.max(1, ...totals);
-  const peakIdx = totals.indexOf(maxV);
-  const el = document.getElementById("weekdayList");
-  el.innerHTML = WD_ORDER.map(wd => {
+  for (const [k, v] of Object.entries(periodAgg)) totals[parseDateKey(k).getDay()] += v;
+  const maxV = Math.max(1800, ...totals);
+  const realMax = Math.max(0, ...totals);
+  const peakIdx = totals.indexOf(realMax);
+  const totalSum = totals.reduce((a, b) => a + b, 0);
+
+  const W = 380, H = 156, padL = 22, padR = 22, padT = 22, padB = 28;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const baseY = padT + ch;
+  const step = cw / 6;
+
+  const pts = WD_ORDER.map((wd, i) => {
     const v = totals[wd];
-    const pct = v > 0 ? Math.max(4, Math.round((v / maxV) * 100)) : 0;
-    const isPeak = v > 0 && wd === peakIdx;
+    return {
+      wd,
+      label: DAYS_SHORT[wd],
+      full: DAYS_LONG[wd],
+      value: v,
+      x: padL + i * step,
+      y: baseY - (v / maxV) * ch,
+      isPeak: realMax > 0 && wd === peakIdx
+    };
+  });
+
+  const linePath = smoothMonotonePath(pts, baseY);
+  const areaPath = `${linePath} L${pts[pts.length - 1].x},${baseY} L${pts[0].x},${baseY} Z`;
+
+  let grid = "";
+  for (let i = 0; i <= 2; i++) {
+    const y = padT + (ch * i) / 2;
+    grid += `<line class="grid-line" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
+  }
+
+  const guides = pts.map(p =>
+    `<line x1="${p.x}" y1="${padT}" x2="${p.x}" y2="${baseY}" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 4" opacity="0.55"/>`
+  ).join("");
+
+  const dots = pts.map(p => {
+    const valTxt = p.value > 0
+      ? `<text class="axis-lbl" x="${p.x}" y="${Math.max(11, p.y - 9)}" text-anchor="middle" style="fill:${p.isPeak ? 'var(--text)' : 'var(--text-2)'}">${fmtAxis(p.value)}</text>`
+      : "";
     return `
-      <div class="wd-row">
-        <div class="wd-lbl" style="color:${isPeak ? 'var(--text)' : 'var(--text-2)'}">${DAYS_SHORT[wd]}</div>
-        <div class="wd-track"><div class="wd-fill ${isPeak ? 'peak' : ''}" style="width:${pct}%"></div></div>
-        <div class="wd-val">${v > 0 ? fmtTime(v) : "—"}</div>
-      </div>`;
+      <g data-tt="${esc(p.full)}" data-ts="${p.value > 0 ? fmtTime(p.value) : "Sin sesiones"}">
+        <rect x="${p.x - step/2}" y="${padT}" width="${step}" height="${ch + 20}" fill="transparent"/>
+        <circle cx="${p.x}" cy="${p.y}" r="${p.isPeak ? 5 : 3.5}" fill="${p.value > 0 ? 'var(--accent)' : 'var(--surface-2)'}" stroke="${p.value > 0 ? 'var(--surface)' : 'var(--text-3)'}" stroke-width="1.8"/>
+        ${valTxt}
+        <text class="axis-lbl" x="${p.x}" y="${H - 8}" text-anchor="middle" style="fill:${p.isPeak ? 'var(--text)' : 'var(--text-3)'};font-weight:${p.isPeak ? '600' : '400'}">${p.label}</text>
+      </g>`;
   }).join("");
+
+  const el = document.getElementById("weekdayList");
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="wdGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.30"/>
+          <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      ${grid}${guides}
+      <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="var(--border-strong)" stroke-width="1.2"/>
+      <path d="${areaPath}" fill="url(#wdGrad)"/>
+      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      ${dots}
+    </svg>`;
+  bindTooltips(el);
+
+  const metaEl = document.getElementById("wdMeta");
+  metaEl.innerHTML = totalSum > 0
+    ? `<span>Total: <strong class="tnum" style="color:var(--text)">${fmtTime(totalSum)}</strong></span><span>Pico: <strong style="color:var(--text)">${DAYS_LONG[peakIdx]}</strong></span>`
+    : `<span>Sin sesiones diarias registradas en este periodo</span>`;
+
   return { totals, peakIdx };
 }
 
@@ -1718,6 +1807,7 @@ function render() {
   const visibleAll = all.filter(g => showHidden || !hiddenSet.has(g.key));
   const visible = visibleAll.map(g => ({ ...g, period_secs: gameSecondsInPeriod(g, periodMode) }));
   const agg = aggregateDaily(visibleAll);
+  const periodAgg = filterDailyByPeriod(agg, periodMode);
   const streaks = computeStreaks(agg);
 
   const sortedByTime = [...visible].sort((a, b) => b.period_secs - a.period_secs);
@@ -1767,12 +1857,13 @@ function render() {
   renderActivityChart(agg);
   renderDonut(sortedByTime, totalSecs);
   renderHeatmap(agg);
-  const { totals: wdTotals, peakIdx } = renderWeekdays(agg);
+  const { totals: wdTotals, peakIdx } = renderWeekdays(periodAgg, periodMode);
 
   let peakDayKey = null, peakDayVal = 0;
-  for (const [k, v] of Object.entries(agg)) {
+  for (const [k, v] of Object.entries(periodAgg)) {
     if (v > peakDayVal) { peakDayVal = v; peakDayKey = k; }
   }
+  const periodActiveDays = Object.keys(periodAgg).filter(k => periodAgg[k] > 0).length;
   const peakDaySub = peakDayKey
     ? (() => { const d = parseDateKey(peakDayKey); return `${d.getDate()} ${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`; })()
     : "Sin datos";
@@ -1823,8 +1914,8 @@ function render() {
     </div>
     <div class="insight-box">
       <div class="ins-k">Días con actividad</div>
-      <div class="ins-v tnum">${streaks.activeDays}</div>
-      <div class="ins-s">Histórico registrado</div>
+      <div class="ins-v tnum">${periodActiveDays}</div>
+      <div class="ins-s">${esc(periodNames[periodMode])}</div>
     </div>
     <div class="insight-box">
       <div class="ins-k">Origen principal</div>
