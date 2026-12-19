@@ -669,6 +669,7 @@ fn classify_game_exe(exe: &Path) -> Option<String> {
         "steam.exe",
         "steamwebhelper",
         "riotclient",
+        "blender",
     ] {
         if fname.contains(ignored) {
             return None;
