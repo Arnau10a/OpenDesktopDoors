@@ -837,328 +837,557 @@ fn build_stats_html(stats_json: &str, generated_unix: i64) -> String {
 }
 
 const STATS_HTML_TEMPLATE: &str = r##"<!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Estadísticas de Juegos</title>
+<title>Stats · Biblioteca de Juegos</title>
 <style>
   :root {
-    --bg-card: rgba(54, 24, 30, 0.74);
-    --bg-row: rgba(34, 15, 19, 0.86);
-    --bg-row-hover: rgba(66, 29, 36, 0.94);
-    --rim: rgba(255, 220, 220, 0.12);
-    --coral: #e85454;
-    --yellow: #fff1a8;
-    --lavender: #8c72ff;
-    --text: #faf3f3;
-    --muted: rgba(226, 192, 196, 0.74);
-    --radius: 20px;
+    --bg: #09090b;
+    --surface: #111114;
+    --surface-2: #18181c;
+    --surface-hover: #1e1e23;
+    --border: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f4f4f5;
+    --text-2: #a1a1aa;
+    --text-3: #71717a;
+    --accent: #f43f5e;
+    --accent-soft: rgba(244, 63, 94, 0.14);
+    --heat-0: rgba(255, 255, 255, 0.045);
+    --heat-1: rgba(244, 63, 94, 0.24);
+    --heat-2: rgba(244, 63, 94, 0.45);
+    --heat-3: rgba(244, 63, 94, 0.72);
+    --heat-4: #fb7185;
+    --radius: 14px;
+    --radius-sm: 10px;
   }
+  [data-theme="light"] {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --surface-2: #f4f4f5;
+    --surface-hover: #f1f1f4;
+    --border: rgba(9, 9, 11, 0.08);
+    --border-strong: rgba(9, 9, 11, 0.16);
+    --text: #09090b;
+    --text-2: #52525b;
+    --text-3: #71717a;
+    --accent: #e11d48;
+    --accent-soft: rgba(225, 29, 72, 0.10);
+    --heat-0: rgba(9, 9, 11, 0.055);
+    --heat-1: rgba(225, 29, 72, 0.20);
+    --heat-2: rgba(225, 29, 72, 0.40);
+    --heat-3: rgba(225, 29, 72, 0.68);
+    --heat-4: #e11d48;
+  }
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { color-scheme: dark; }
+  [data-theme="light"] { color-scheme: light; }
   body {
     min-height: 100vh;
-    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
     color: var(--text);
-    background:
-      radial-gradient(circle at 12% 10%, rgba(232, 84, 84, 0.24), transparent 38%),
-      radial-gradient(circle at 88% 82%, rgba(140, 114, 255, 0.16), transparent 42%),
-      linear-gradient(155deg, #1b0c0f 0%, #2b1318 52%, #1d0d11 100%);
-    padding: 32px 24px 48px;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    padding: 36px 24px 64px;
+    transition: background 0.2s ease, color 0.2s ease;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
 
+  /* Header */
   header {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; padding-bottom: 6px;
   }
-  .brand { display: flex; align-items: center; gap: 14px; }
-  .logo {
-    width: 44px; height: 44px; border-radius: 14px;
-    background: linear-gradient(135deg, #f05f5f, #b93848);
-    display: grid; place-items: center; font-size: 18px; color: #fff;
-    box-shadow: 0 8px 24px rgba(232, 84, 84, 0.35);
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    display: grid; place-items: center; color: var(--accent);
   }
-  h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-  .subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
-  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .period-bar {
-    display: flex; background: rgba(24, 10, 13, 0.72); border: 1px solid var(--rim);
-    border-radius: 999px; padding: 4px; gap: 2px;
-  }
-  .pill-btn {
-    border: 1px solid var(--rim); background: rgba(34, 15, 19, 0.78); color: var(--muted);
-    padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
-    cursor: pointer; transition: 0.16s ease;
-  }
-  .period-bar .pill-btn { border: none; background: transparent; }
-  .pill-btn:hover { background: rgba(232, 84, 84, 0.18); color: var(--text); }
-  .pill-btn.active { background: var(--coral) !important; color: #fff !important; border-color: transparent; }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+  .subtitle { font-size: 12px; color: var(--text-3); margin-top: 1px; }
 
-  .top-grid { display: grid; grid-template-columns: 310px 1fr; gap: 20px; }
-  @media (max-width: 820px) { .top-grid { grid-template-columns: 1fr; } }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg {
+    display: inline-flex; align-items: center;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; gap: 2px;
+  }
+  .seg button, .icon-btn, .chip-btn {
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 5px 11px; border-radius: 7px; cursor: pointer;
+    transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  }
+  .seg button:hover, .icon-btn:hover, .chip-btn:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--surface-2); color: var(--text);
+    border-color: var(--border-strong);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  }
+  .icon-btn, .chip-btn {
+    background: var(--surface); border-color: var(--border);
+    border-radius: 10px; padding: 7px 10px; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .chip-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
+  /* Card base */
   .card {
-    background: var(--bg-card); border: 1px solid var(--rim); border-radius: var(--radius);
-    backdrop-filter: blur(18px); padding: 22px;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+  }
+  .card-title { font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+  .card-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+
+  /* KPI strip */
+  .kpi-strip {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .kpi {
+    padding: 18px 20px;
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  }
+  .kpi:last-child { border-right: none; }
+  .kpi-label { font-size: 11px; font-weight: 500; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-val { font-size: 24px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; }
+  .kpi-meta { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 900px) {
+    .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+    .kpi { border-bottom: 1px solid var(--border); }
+    .kpi:nth-child(2n) { border-right: none; }
+    .kpi:last-child { grid-column: span 2; border-right: none; border-bottom: none; }
   }
 
-  /* Total Hours Ring Card */
-  .ring-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-  .ring-wrap { position: relative; width: 184px; height: 184px; display: grid; place-items: center; }
-  .blob { position: absolute; border-radius: 50%; filter: blur(1px); opacity: 0.85; animation: spin 16s linear infinite; }
-  .b1 { width: 164px; height: 164px; background: conic-gradient(from 0deg, #e85454, #ff9671, #e85454); transform: translate(-5px, -3px); }
-  .b2 { width: 160px; height: 160px; background: conic-gradient(from 120deg, #fff1a8, #ffd166, #fff1a8); opacity: 0.72; transform: translate(5px, -2px); animation-direction: reverse; animation-duration: 21s; }
-  .b3 { width: 162px; height: 162px; background: conic-gradient(from 240deg, #8c72ff, #5b8cff, #8c72ff); opacity: 0.72; transform: translate(0, 5px); animation-duration: 24s; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .ring-center {
-    position: relative; z-index: 2; width: 136px; height: 136px; border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, #2d1419, #190a0d);
-    border: 1px solid rgba(255,255,255,0.08);
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  /* Main charts grid */
+  .grid-main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; }
+  .grid-mid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; }
+  @media (max-width: 880px) {
+    .grid-main, .grid-mid { grid-template-columns: 1fr; }
   }
-  .ring-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-  .ring-val { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; margin-top: 2px; }
-  .ring-sub { font-size: 12px; color: var(--muted); }
-  .ring-mini-row { display: flex; gap: 14px; justify-content: center; width: 100%; }
-  .ring-mini { display: flex; flex-direction: column; align-items: center; gap: 5px; max-width: 84px; }
-  .mini-dot {
-    width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
-    font-weight: 800; font-size: 14px; color: #fff; overflow: hidden;
-    border: 2px solid var(--coral); box-shadow: 0 6px 14px rgba(0,0,0,0.32);
-    background: #2b1318;
-  }
-  .mini-dot.c1 { border-color: var(--yellow); }
-  .mini-dot.c2 { border-color: var(--lavender); }
-  .mini-dot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .mini-hrs { font-size: 12px; font-weight: 700; }
-  .mini-name { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80px; }
 
-  /* Featured #1 Hero Card with blended artwork */
+  /* Activity SVG Chart */
+  .chart-box { position: relative; width: 100%; height: 224px; }
+  .chart-box svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .axis-lbl { font-size: 10.5px; fill: var(--text-3); font-variant-numeric: tabular-nums; }
+  .grid-line { stroke: var(--border); stroke-width: 1; }
+  .avg-line { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
+  .svg-bar { transition: opacity 0.14s ease, filter 0.14s ease; cursor: pointer; }
+  .svg-bar:hover { filter: brightness(1.14); }
+  .area-dot { cursor: pointer; transition: r 0.14s ease; }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed; z-index: 999; pointer-events: none;
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px; padding: 7px 11px;
+    font-size: 12px; line-height: 1.35;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+    opacity: 0; transform: translate(-50%, -115%);
+    transition: opacity 0.1s ease;
+    white-space: nowrap;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip .tt-t { font-weight: 600; }
+  .tooltip .tt-s { color: var(--text-2); font-size: 11px; }
+
+  /* Donut */
+  .donut-layout { display: flex; align-items: center; gap: 20px; }
+  @media (max-width: 520px) { .donut-layout { flex-direction: column; } }
+  .donut-wrap { position: relative; width: 168px; height: 168px; flex-shrink: 0; }
+  .donut-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .donut-seg { fill: none; stroke-width: 18; cursor: pointer; transition: opacity 0.15s ease, stroke-width 0.15s ease; }
+  .donut-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; pointer-events: none; text-align: center;
+    padding: 0 18px;
+  }
+  .dc-val { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+  .dc-lbl { font-size: 11px; color: var(--text-3); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .legend { flex: 1; display: flex; flex-direction: column; gap: 9px; min-width: 0; width: 100%; }
+  .leg-row {
+    display: flex; align-items: center; gap: 9px; font-size: 12.5px;
+    padding: 4px 6px; border-radius: 7px; cursor: pointer; transition: background 0.12s ease;
+  }
+  .leg-row:hover { background: var(--surface-2); }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .leg-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .leg-val { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .leg-pct { color: var(--text-3); font-size: 11px; width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Heatmap */
+  .hm-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .hm-grid { display: inline-grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); gap: 4px; }
+  .hm-cell {
+    width: 13px; height: 13px; border-radius: 3px;
+    background: var(--heat-0); cursor: pointer;
+    transition: transform 0.1s ease;
+  }
+  .hm-cell:hover { transform: scale(1.22); outline: 1px solid var(--border-strong); }
+  .hm-cell.l1 { background: var(--heat-1); }
+  .hm-cell.l2 { background: var(--heat-2); }
+  .hm-cell.l3 { background: var(--heat-3); }
+  .hm-cell.l4 { background: var(--heat-4); }
+  .hm-cell.future { opacity: 0.25; cursor: default; }
+  .hm-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 12px; font-size: 11px; color: var(--text-3); gap: 12px; flex-wrap: wrap;
+  }
+  .hm-scale { display: inline-flex; align-items: center; gap: 4px; }
+  .hm-scale i { width: 10px; height: 10px; border-radius: 2.5px; display: inline-block; background: var(--heat-0); }
+  .hm-scale i.l1 { background: var(--heat-1); }
+  .hm-scale i.l2 { background: var(--heat-2); }
+  .hm-scale i.l3 { background: var(--heat-3); }
+  .hm-scale i.l4 { background: var(--heat-4); }
+
+  /* Weekday bars */
+  .wd-list { display: flex; flex-direction: column; gap: 10px; }
+  .wd-row { display: grid; grid-template-columns: 32px 1fr 56px; align-items: center; gap: 10px; font-size: 12px; }
+  .wd-lbl { color: var(--text-2); font-weight: 500; }
+  .wd-track { height: 8px; border-radius: 999px; background: var(--heat-0); overflow: hidden; }
+  .wd-fill { height: 100%; border-radius: 999px; background: var(--accent); opacity: 0.72; transition: width 0.35s ease; }
+  .wd-fill.peak { opacity: 1; }
+  .wd-val { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+  /* Featured #1 Spotlight + Insights */
+  .spotlight-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; }
+  @media (max-width: 880px) { .spotlight-grid { grid-template-columns: 1fr; } }
   .hero {
-    position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
-    background: linear-gradient(125deg, #eb5757 0%, #bd3848 52%, #591c2b 100%);
-    border: 1px solid rgba(255, 220, 220, 0.22);
-    min-height: 274px;
+    position: relative; overflow: hidden; display: flex; flex-direction: column;
+    justify-content: space-between; min-height: 158px; padding: 22px 24px;
   }
   .hero-art {
-    position: absolute; right: 0; top: 0; width: 62%; height: 100%;
-    object-fit: cover; object-position: center;
-    mask-image: linear-gradient(to left, rgba(0,0,0,0.85) 20%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,0.85) 20%, transparent 100%);
-    opacity: 0.72; pointer-events: none;
+    position: absolute; right: 0; top: 0; width: 56%; height: 100%;
+    object-fit: cover; object-position: center; opacity: 0.42; pointer-events: none;
+    mask-image: linear-gradient(to left, rgba(0,0,0,0.9) 10%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,0.9) 10%, transparent 100%);
   }
-  .hero-content { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
-  .hero-badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .badge-yellow { background: var(--yellow); color: #291612; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 800; }
-  .badge-dark { background: rgba(24, 9, 12, 0.58); color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-  .hero-title { font-size: 36px; font-weight: 800; letter-spacing: -0.03em; margin-top: 14px; line-height: 1.08; text-shadow: 0 2px 16px rgba(0,0,0,0.35); }
-  .hero-desc { font-size: 14px; color: rgba(255,240,240,0.92); margin-top: 10px; max-width: 480px; }
-  .hero-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
-  .hero-stats { display: flex; gap: 10px; flex-wrap: wrap; }
-  .hero-chip { background: #fff; color: #b93848; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 800; }
-  .hero-chip-ghost { background: rgba(24, 9, 12, 0.55); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; }
-
-  /* KPI Row */
-  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  @media (max-width: 820px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
-  .kpi { padding: 16px 18px; }
-  .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; letter-spacing: -0.02em; }
-  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* Activity Chart */
-  .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-  .chart-title { font-size: 16px; font-weight: 700; }
-  .chart-bars {
-    display: grid; align-items: end; gap: 12px; height: 170px; padding-top: 18px;
+  [data-theme="light"] .hero-art { opacity: 0.24; }
+  .hero-body { position: relative; z-index: 2; }
+  .eyebrow {
+    font-size: 11px; font-weight: 600; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.06em;
+    display: inline-flex; align-items: center; gap: 6px;
   }
-  .cbar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 7px; }
-  .cbar-val { font-size: 11px; color: var(--text); font-weight: 700; opacity: 0.9; min-height: 15px; }
-  .cbar-track { width: 100%; max-width: 56px; flex: 1; display: flex; align-items: flex-end; background: rgba(255,255,255,0.05); border-radius: 10px; overflow: hidden; }
-  .cbar-fill {
-    width: 100%; border-radius: 10px;
-    background: linear-gradient(180deg, #f56c6c 0%, #c93b4b 65%, #7d2538 100%);
-    transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .cbar-fill.is-today { background: linear-gradient(180deg, #fff1a8 0%, #f28c5c 100%); }
-  .cbar-lbl { font-size: 11px; color: var(--muted); }
+  .hero-title { font-size: 28px; font-weight: 650; letter-spacing: -0.03em; margin-top: 8px; line-height: 1.1; }
+  .hero-meta { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 18px; position: relative; z-index: 2; }
+  .hm-item { display: flex; flex-direction: column; gap: 2px; }
+  .hm-k { font-size: 10.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .hm-v { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-  /* Controls & List */
-  .controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .insights {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  }
+  .insight-box {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 13px 15px;
+    display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  }
+  .ins-k { font-size: 11px; color: var(--text-3); }
+  .ins-v { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ins-s { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Game table */
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
   .search {
-    flex: 1; min-width: 200px; max-width: 320px;
-    background: rgba(24, 10, 13, 0.85); border: 1px solid var(--rim); border-radius: 999px;
-    padding: 9px 16px; color: var(--text); font-size: 13px; outline: none;
+    width: 240px; max-width: 100%;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 9px; padding: 7px 12px; color: var(--text);
+    font-family: inherit; font-size: 12.5px; outline: none;
+    transition: border-color 0.14s ease;
   }
-  .search:focus { border-color: rgba(232, 84, 84, 0.7); }
-  .sort-group { display: flex; gap: 6px; flex-wrap: wrap; }
+  .search::placeholder { color: var(--text-3); }
+  .search:focus { border-color: var(--border-strong); }
 
-  .game-list { display: flex; flex-direction: column; gap: 10px; }
-  .row {
-    background: var(--bg-row); border: 1px solid rgba(255, 220, 220, 0.07);
-    border-radius: 16px; padding: 10px 16px;
-    display: grid; grid-template-columns: 92px 1.4fr 1.6fr 96px 86px 40px;
-    align-items: center; gap: 14px; transition: 0.16s ease;
+  .table-head, .row {
+    display: grid;
+    grid-template-columns: 80px 1.6fr 110px 1.1fr 84px 72px 76px 32px;
+    align-items: center; gap: 14px;
   }
-  .row:hover { background: var(--bg-row-hover); border-color: rgba(232, 84, 84, 0.45); transform: translateY(-1px); }
-  @media (max-width: 760px) {
-    .row { grid-template-columns: 92px 1fr auto; }
-    .bar-col, .sessions-col { display: none; }
+  .table-head {
+    padding: 0 12px 10px; font-size: 11px; font-weight: 500;
+    color: var(--text-3); border-bottom: 1px solid var(--border);
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .table-head .r { text-align: right; }
+  .game-list { display: flex; flex-direction: column; }
+  .row {
+    padding: 11px 12px; border-bottom: 1px solid var(--border);
+    transition: background 0.12s ease; border-radius: 8px;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: var(--surface-hover); }
+  @media (max-width: 860px) {
+    .table-head { display: none; }
+    .row { grid-template-columns: 76px 1fr auto 32px; }
+    .col-spark, .col-bar, .col-avg, .col-ses { display: none; }
   }
   .cover {
-    width: 92px; height: 48px; border-radius: 10px; overflow: hidden;
-    display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff;
-    box-shadow: 0 6px 16px rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.12);
-    background: #2b1318;
+    width: 80px; height: 42px; border-radius: 7px; overflow: hidden;
+    display: grid; place-items: center; font-weight: 600; font-size: 14px;
+    color: #fff; background: var(--surface-2); border: 1px solid var(--border);
   }
   .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .g-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .g-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .bar-bg { width: 100%; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
-  .time-col { text-align: right; font-weight: 800; font-size: 14px; }
-  .time-sub { font-size: 10px; color: var(--muted); font-weight: 500; }
-  .sessions-col { text-align: right; font-size: 12px; color: var(--muted); }
-  .hide-btn {
-    width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--rim);
-    background: rgba(255,255,255,0.05); color: var(--muted); cursor: pointer; font-size: 13px;
-    transition: 0.15s ease;
+  .g-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--text-3); }
+  .src-pill {
+    font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 5px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
   }
-  .hide-btn:hover { background: rgba(232,84,84,0.28); color: #fff; border-color: rgba(232,84,84,0.5); }
-  .empty { text-align: center; padding: 36px; color: var(--muted); font-size: 14px; }
-  footer { text-align: center; font-size: 11px; color: var(--muted); opacity: 0.72; }
+  .spark { width: 104px; height: 24px; display: block; }
+  .bar-bg { width: 100%; height: 6px; border-radius: 999px; background: var(--heat-0); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+  .bar-lbl { font-size: 11px; color: var(--text-3); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .num-r { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .num-r.bold { font-weight: 600; color: var(--text); }
+  .num-r.muted { color: var(--text-2); font-size: 12px; }
+  .hide-btn {
+    width: 28px; height: 28px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--text-3); cursor: pointer;
+    display: grid; place-items: center; font-size: 14px; transition: 0.12s ease;
+  }
+  .hide-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--border); }
+  .empty { text-align: center; padding: 32px; color: var(--text-3); font-size: 13px; }
+
+  footer {
+    text-align: center; font-size: 11px; color: var(--text-3);
+    padding-top: 6px;
+  }
 </style>
 </head>
 <body>
+<div class="tooltip" id="tooltip"></div>
 <div class="wrap">
   <header>
     <div class="brand">
-      <div class="logo">▶</div>
+      <div class="mark">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="4"/></svg>
+      </div>
       <div>
-        <h1>Tus Estadísticas de Juegos</h1>
-        <div class="subtitle" id="updatedAt">Actualizado automáticamente por game_stats_tracker</div>
+        <h1>Estadísticas de juego</h1>
+        <div class="subtitle" id="updatedAt">Actualizado automáticamente</div>
       </div>
     </div>
-    <div class="header-actions">
-      <div class="period-bar">
-        <button class="pill-btn active" data-period="all">Todo</button>
-        <button class="pill-btn" data-period="month">Este mes</button>
-        <button class="pill-btn" data-period="week">7 días</button>
-        <button class="pill-btn" data-period="today">Hoy</button>
+    <div class="toolbar">
+      <div class="seg" id="periodSeg">
+        <button class="active" data-period="all">Todo</button>
+        <button data-period="month">Mes</button>
+        <button data-period="week">7 días</button>
+        <button data-period="today">Hoy</button>
       </div>
-      <button class="pill-btn" id="toggleHiddenBtn">Ocultos (0)</button>
-      <button class="pill-btn" onclick="location.reload()">↻</button>
+      <button class="chip-btn" id="toggleHiddenBtn">Ocultos (0)</button>
+      <button class="icon-btn" id="themeBtn" title="Cambiar tema">
+        <svg id="themeIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <button class="icon-btn" onclick="location.reload()" title="Recargar">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
     </div>
   </header>
 
-  <section class="top-grid">
-    <div class="card ring-card">
-      <div class="ring-wrap">
-        <div class="blob b1"></div>
-        <div class="blob b2"></div>
-        <div class="blob b3"></div>
-        <div class="ring-center">
-          <div class="ring-label" id="ringLabel">Total horas</div>
-          <div class="ring-val" id="totalRing">0h</div>
-          <div class="ring-sub" id="totalRingSub">0 sesiones</div>
+  <section class="kpi-strip" id="kpiStrip"></section>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Actividad</div>
+          <div class="card-sub" id="chartSub">Horas jugadas por día</div>
+        </div>
+        <div class="toolbar">
+          <div class="seg" id="chartTypeSeg">
+            <button class="active" data-ctype="bar">Barras</button>
+            <button data-ctype="area">Área</button>
+          </div>
+          <div class="seg" id="chartRangeSeg">
+            <button class="active" data-chart="days">7d</button>
+            <button data-chart="weeks">4s</button>
+            <button data-chart="months">6m</button>
+          </div>
         </div>
       </div>
-      <div class="ring-mini-row" id="top3Row"></div>
+      <div class="chart-box" id="activityChart"></div>
     </div>
 
-    <div class="card hero" id="heroCard"></div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Distribución</div>
+          <div class="card-sub" id="donutSub">Cuota por juego</div>
+        </div>
+      </div>
+      <div class="donut-layout" id="donutPanel"></div>
+    </div>
   </section>
 
-  <section class="kpi-grid" id="kpiGrid"></section>
-
-  <section class="card">
-    <div class="chart-head">
-      <div class="chart-title">Actividad por periodo</div>
-      <div class="period-bar">
-        <button class="pill-btn active" data-chart="days">Últimos 7 días</button>
-        <button class="pill-btn" data-chart="weeks">4 semanas</button>
-        <button class="pill-btn" data-chart="months">6 meses</button>
+  <section class="grid-mid">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Constancia</div>
+          <div class="card-sub">Mapa de actividad de las últimas 16 semanas</div>
+        </div>
+        <div class="subtitle tnum" id="hmSummary"></div>
+      </div>
+      <div class="hm-scroll"><div class="hm-grid" id="heatmap"></div></div>
+      <div class="hm-foot">
+        <span id="hmRange"></span>
+        <span class="hm-scale">Menos <i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> Más</span>
       </div>
     </div>
-    <div class="chart-bars" id="activityChart"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Por día de la semana</div>
+          <div class="card-sub">Histórico acumulado</div>
+        </div>
+      </div>
+      <div class="wd-list" id="weekdayList"></div>
+    </div>
+  </section>
+
+  <section class="spotlight-grid">
+    <div class="card hero" id="heroCard"></div>
+    <div class="card">
+      <div class="card-head" style="margin-bottom:12px">
+        <div class="card-title">Resumen rápido</div>
+      </div>
+      <div class="insights" id="insightsGrid"></div>
+    </div>
   </section>
 
   <section class="card">
     <div class="controls">
-      <input class="search" id="searchInput" type="search" placeholder="Buscar juego..." />
-      <div class="sort-group">
-        <button class="pill-btn active" data-sort="time">Más jugados</button>
-        <button class="pill-btn" data-sort="recent">Recientes</button>
-        <button class="pill-btn" data-sort="launches">Sesiones</button>
-        <button class="pill-btn" data-sort="name">A–Z</button>
+      <div class="toolbar">
+        <input class="search" id="searchInput" type="search" placeholder="Filtrar juegos..." />
+        <div id="sourceFilters" class="toolbar"></div>
       </div>
+      <div class="seg" id="sortSeg">
+        <button class="active" data-sort="time">Tiempo</button>
+        <button data-sort="recent">Recientes</button>
+        <button data-sort="launches">Sesiones</button>
+        <button data-sort="avg">Media</button>
+        <button data-sort="name">A–Z</button>
+      </div>
+    </div>
+    <div class="table-head">
+      <div></div>
+      <div>Juego</div>
+      <div>Últ. 7d</div>
+      <div>Cuota</div>
+      <div class="r">Tiempo</div>
+      <div class="r">Media</div>
+      <div class="r">Sesiones</div>
+      <div></div>
     </div>
     <div class="game-list" id="gameList"></div>
   </section>
 
-  <footer>OpenDesktopDoors · Tracker nativo (~1 MB RAM, 0% CPU en reposo) · Carátulas cacheadas localmente</footer>
+  <footer>OpenDesktopDoors · game_stats_tracker (~1 MB RAM, 0% CPU en reposo) · 100% local y sin conexión</footer>
 </div>
 
 <script>
 const RAW = __STATS_DATA__;
 const GENERATED_UNIX = __GENERATED_UNIX__;
-const PALETTE = [
-  "linear-gradient(135deg,#e85454,#b93848)",
-  "linear-gradient(135deg,#ffd166,#e08b3e)",
-  "linear-gradient(135deg,#8c72ff,#5b8cff)",
-  "linear-gradient(135deg,#38bdf8,#2563eb)",
-  "linear-gradient(135deg,#34d399,#059669)",
-  "linear-gradient(135deg,#f472b6,#db2777)"
-];
+const COLORS = ["#f43f5e","#60a5fa","#a78bfa","#fbbf24","#34d399","#f472b6","#38bdf8","#fb923c"];
 const MONTHS_ES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-const DAYS_ES = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+const DAYS_SHORT = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+const DAYS_LONG = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+const WD_ORDER = [1,2,3,4,5,6,0]; // Lun -> Dom
 
 let periodMode = "all";
 let chartMode = "days";
+let chartType = "bar";
 let sortMode = "time";
+let sourceFilter = "all";
 let showHidden = false;
 let searchText = "";
 let hiddenSet = new Set(JSON.parse(localStorage.getItem("odd_hidden_games") || "[]"));
 
-function localDateKey(dateObj) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
-  const d = String(dateObj.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+const savedTheme = localStorage.getItem("odd_stats_theme") || "dark";
+applyTheme(savedTheme);
+
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("odd_stats_theme", t);
+  const icon = document.getElementById("themeIcon");
+  if (!icon) return;
+  icon.innerHTML = t === "light"
+    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/>'
+    : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 }
 
+const tooltipEl = document.getElementById("tooltip");
+function showTip(ev, title, sub) {
+  tooltipEl.innerHTML = `<div class="tt-t">${esc(title)}</div>${sub ? `<div class="tt-s">${esc(sub)}</div>` : ""}`;
+  tooltipEl.classList.add("show");
+  moveTip(ev);
+}
+function moveTip(ev) {
+  const x = Math.min(window.innerWidth - 90, Math.max(90, ev.clientX));
+  const y = Math.max(52, ev.clientY);
+  tooltipEl.style.left = x + "px";
+  tooltipEl.style.top = y + "px";
+}
+function hideTip() { tooltipEl.classList.remove("show"); }
+function bindTooltips(root) {
+  root.querySelectorAll("[data-tt]").forEach(el => {
+    el.addEventListener("mouseenter", e => showTip(e, el.dataset.tt, el.dataset.ts || ""));
+    el.addEventListener("mousemove", moveTip);
+    el.addEventListener("mouseleave", hideTip);
+  });
+}
+
+function localDateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseDateKey(k) {
+  const [y, m, d] = k.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
 function todayStart() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
 }
-
 function fmtTime(secs) {
-  if (!secs) return "0 min";
-  if (secs < 3600) return `${Math.max(1, Math.round(secs / 60))} min`;
+  if (!secs || secs <= 0) return "0m";
+  if (secs < 60) return `${Math.round(secs)}s`;
+  if (secs < 3600) return `${Math.round(secs / 60)}m`;
   const h = secs / 3600;
   return h >= 100 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
 }
-
-function fmtShort(secs) {
-  if (!secs) return "";
-  if (secs < 3600) return `${Math.max(1, Math.round(secs / 60))}m`;
-  return `${(secs / 3600).toFixed(1)}h`;
+function fmtAxis(secs) {
+  if (!secs) return "0";
+  if (secs < 3600) return `${Math.round(secs / 60)}m`;
+  return `${(secs / 3600).toFixed(secs >= 36000 ? 0 : 1)}h`;
 }
-
 function fmtRelative(unix) {
   if (!unix) return "Sin datos";
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - unix);
-  if (diff < 120) return "Ahora mismo";
-  if (diff < 3600) return `Hace ${Math.floor(diff / 60)} min`;
+  if (diff < 120) return "Ahora";
+  if (diff < 3600) return `Hace ${Math.floor(diff / 60)}m`;
   if (diff < 86400) return "Hoy";
   if (diff < 172800) return "Ayer";
   const d = Math.floor(diff / 86400);
-  if (d < 30) return `Hace ${d} d`;
+  if (d < 30) return `Hace ${d}d`;
   return new Date(unix * 1000).toLocaleDateString("es-ES");
 }
-
 function sourceLabel(path) {
   const p = (path || "").toLowerCase();
   if (p.includes("\\steamapps\\common\\")) return "Steam";
@@ -1167,31 +1396,21 @@ function sourceLabel(path) {
   if (p.startsWith("d:\\games\\")) return "D:\\Games";
   return "PC";
 }
-
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-
-function saveHidden() {
-  localStorage.setItem("odd_hidden_games", JSON.stringify([...hiddenSet]));
-}
-
+function saveHidden() { localStorage.setItem("odd_hidden_games", JSON.stringify([...hiddenSet])); }
 function getAllGames() {
   return Object.entries(RAW.games || {}).map(([key, g]) => ({ key, ...g, daily_secs: g.daily_secs || {} }));
 }
-
 function gameSecondsInPeriod(g, mode) {
   if (mode === "all") return g.playtime_secs || 0;
   const t = todayStart();
   const todayKey = localDateKey(t);
   if (mode === "today") return g.daily_secs[todayKey] || 0;
-
-  let cutoff = new Date(t);
-  if (mode === "week") {
-    cutoff.setDate(cutoff.getDate() - 6);
-  } else if (mode === "month") {
-    cutoff.setDate(1);
-  }
+  const cutoff = new Date(t);
+  if (mode === "week") cutoff.setDate(cutoff.getDate() - 6);
+  else if (mode === "month") cutoff.setDate(1);
   const cutKey = localDateKey(cutoff);
   let sum = 0;
   for (const [k, v] of Object.entries(g.daily_secs)) {
@@ -1199,73 +1418,294 @@ function gameSecondsInPeriod(g, mode) {
   }
   return sum;
 }
-
-function coverInner(g, cls, fallbackText) {
-  const src = g.cover_rel;
-  if (src) {
-    return `<img src="${esc(src)}" alt="${esc(g.name)}" onerror="this.remove();this.parentElement.textContent='${esc(fallbackText)}'">`;
+function aggregateDaily(games) {
+  const agg = {};
+  for (const g of games) {
+    for (const [k, v] of Object.entries(g.daily_secs || {})) {
+      if (v > 0) agg[k] = (agg[k] || 0) + v;
+    }
   }
-  return esc(fallbackText);
+  return agg;
+}
+function computeStreaks(agg) {
+  const keys = Object.keys(agg).filter(k => agg[k] > 0).sort();
+  if (!keys.length) return { current: 0, best: 0, activeDays: 0 };
+  const activeSet = new Set(keys);
+  let current = 0;
+  const cursor = todayStart();
+  if (!activeSet.has(localDateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+  while (activeSet.has(localDateKey(cursor))) {
+    current++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  let best = 1, run = 1;
+  for (let i = 1; i < keys.length; i++) {
+    const prev = parseDateKey(keys[i - 1]);
+    const curr = parseDateKey(keys[i]);
+    const diff = Math.round((curr - prev) / 86400000);
+    if (diff === 1) { run++; if (run > best) best = run; }
+    else if (diff > 1) { run = 1; }
+  }
+  return { current, best, activeDays: keys.length };
+}
+function coverInner(g) {
+  const fallback = esc((g.name || "?")[0].toUpperCase());
+  if (g.cover_rel) {
+    return `<img src="${esc(g.cover_rel)}" alt="${esc(g.name)}" onerror="this.remove();this.parentElement.textContent='${fallback}'">`;
+  }
+  return fallback;
+}
+function miniSparkline(g, color) {
+  const t = todayStart();
+  const vals = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(t); d.setDate(d.getDate() - i);
+    vals.push(g.daily_secs[localDateKey(d)] || 0);
+  }
+  const maxV = Math.max(1, ...vals);
+  const w = 104, h = 24, pad = 2;
+  const step = (w - pad * 2) / (vals.length - 1);
+  const pts = vals.map((v, i) => [pad + i * step, h - pad - (v / maxV) * (h - pad * 2)]);
+  if (!vals.some(v => v > 0)) {
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}"><line x1="2" y1="${h-4}" x2="${w-2}" y2="${h-4}" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
+  }
+  const path = pts.map((p, i) => (i === 0 ? `M${p[0]},${p[1]}` : `L${p[0]},${p[1]}`)).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}"><path d="${path}" fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
-function renderChart(visible) {
+function renderActivityChart(agg) {
   const el = document.getElementById("activityChart");
+  const sub = document.getElementById("chartSub");
   const today = todayStart();
-  const agg = {};
-  for (const g of visible) {
-    for (const [k, v] of Object.entries(g.daily_secs || {})) {
-      agg[k] = (agg[k] || 0) + v;
-    }
-  }
-
   const buckets = [];
   if (chartMode === "days") {
+    sub.textContent = "Horas jugadas en los últimos 7 días";
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const key = localDateKey(d);
-      buckets.push({ label: i === 0 ? "Hoy" : DAYS_ES[d.getDay()], value: agg[key] || 0, isToday: i === 0 });
+      const d = new Date(today); d.setDate(d.getDate() - i);
+      const k = localDateKey(d);
+      buckets.push({
+        label: i === 0 ? "Hoy" : DAYS_SHORT[d.getDay()],
+        full: `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_ES[d.getMonth()]}`,
+        value: agg[k] || 0, isToday: i === 0
+      });
     }
   } else if (chartMode === "weeks") {
+    sub.textContent = "Horas jugadas en las últimas 4 semanas";
     for (let w = 3; w >= 0; w--) {
-      const end = new Date(today);
-      end.setDate(end.getDate() - w * 7);
-      const start = new Date(end);
-      start.setDate(start.getDate() - 6);
-      const sk = localDateKey(start);
-      const ek = localDateKey(end);
+      const end = new Date(today); end.setDate(end.getDate() - w * 7);
+      const start = new Date(end); start.setDate(start.getDate() - 6);
+      const sk = localDateKey(start), ek = localDateKey(end);
       let sum = 0;
-      for (const [k, v] of Object.entries(agg)) {
-        if (k >= sk && k <= ek) sum += v;
-      }
-      buckets.push({ label: w === 0 ? "Esta sem." : `Hace ${w}s`, value: sum, isToday: w === 0 });
+      for (const [k, v] of Object.entries(agg)) if (k >= sk && k <= ek) sum += v;
+      buckets.push({
+        label: w === 0 ? "Esta sem." : `−${w}s`,
+        full: `${start.getDate()} ${MONTHS_ES[start.getMonth()]} – ${end.getDate()} ${MONTHS_ES[end.getMonth()]}`,
+        value: sum, isToday: w === 0
+      });
     }
   } else {
+    sub.textContent = "Horas jugadas en los últimos 6 meses";
     for (let m = 5; m >= 0; m--) {
       const d = new Date(today.getFullYear(), today.getMonth() - m, 1);
       const prefix = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       let sum = 0;
-      for (const [k, v] of Object.entries(agg)) {
-        if (k.startsWith(prefix)) sum += v;
-      }
-      buckets.push({ label: MONTHS_ES[d.getMonth()], value: sum, isToday: m === 0 });
+      for (const [k, v] of Object.entries(agg)) if (k.startsWith(prefix)) sum += v;
+      buckets.push({
+        label: MONTHS_ES[d.getMonth()],
+        full: `${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`,
+        value: sum, isToday: m === 0
+      });
     }
   }
 
-  const maxV = Math.max(1, ...buckets.map(b => b.value));
-  el.style.gridTemplateColumns = `repeat(${buckets.length}, 1fr)`;
-  el.innerHTML = buckets.map(b => {
-    const h = b.value > 0 ? Math.max(8, Math.round((b.value / maxV) * 100)) : 2;
-    return `
-      <div class="cbar" title="${esc(b.label)}: ${fmtTime(b.value)}">
-        <div class="cbar-val">${fmtShort(b.value)}</div>
-        <div class="cbar-track">
-          <div class="cbar-fill ${b.isToday ? "is-today" : ""}" style="height:${h}%"></div>
-        </div>
-        <div class="cbar-lbl">${esc(b.label)}</div>
-      </div>
-    `;
+  const W = 640, H = 224, padL = 42, padR = 14, padT = 16, padB = 30;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const rawMax = Math.max(1800, ...buckets.map(b => b.value));
+  const maxV = Math.ceil(rawMax / 1800) * 1800;
+  const avg = buckets.reduce((s, b) => s + b.value, 0) / buckets.length;
+
+  let grid = "";
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ch * i) / 4;
+    const v = maxV * (1 - i / 4);
+    grid += `<line class="grid-line" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
+    grid += `<text class="axis-lbl" x="${padL - 8}" y="${y + 3.5}" text-anchor="end">${fmtAxis(v)}</text>`;
+  }
+
+  const avgY = padT + ch - (avg / maxV) * ch;
+  const avgLine = avg > 0
+    ? `<line class="avg-line" x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}"/>`
+    : "";
+
+  let body = "";
+  if (chartType === "bar") {
+    const slot = cw / buckets.length;
+    const bw = Math.min(48, slot * 0.56);
+    body = buckets.map((b, i) => {
+      const cx = padL + slot * i + slot / 2;
+      const x = cx - bw / 2;
+      const bh = b.value > 0 ? Math.max(4, (b.value / maxV) * ch) : 2;
+      const y = padT + ch - bh;
+      const fill = b.value > 0 ? (b.isToday ? "var(--accent)" : "rgba(244,63,94,0.48)") : "var(--heat-0)";
+      const valLbl = b.value > 0
+        ? `<text class="axis-lbl" x="${cx}" y="${y - 6}" text-anchor="middle">${fmtAxis(b.value)}</text>`
+        : "";
+      return `
+        <g data-tt="${esc(b.full)}" data-ts="${fmtTime(b.value)}">
+          <rect x="${cx - slot/2}" y="${padT}" width="${slot}" height="${ch}" fill="transparent"/>
+          <rect class="svg-bar" x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6" fill="${fill}"/>
+          ${valLbl}
+          <text class="axis-lbl" x="${cx}" y="${H - 10}" text-anchor="middle" style="fill:${b.isToday ? 'var(--text)' : 'var(--text-3)'}">${esc(b.label)}</text>
+        </g>`;
+    }).join("");
+  } else {
+    const step = buckets.length > 1 ? cw / (buckets.length - 1) : cw;
+    const pts = buckets.map((b, i) => ({ x: padL + i * step, y: padT + ch - (b.value / maxV) * ch, ...b }));
+    let linePath = `M${pts[0].x},${pts[0].y}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1], p1 = pts[i];
+      const mx = (p0.x + p1.x) / 2;
+      linePath += ` C${mx},${p0.y} ${mx},${p1.y} ${p1.x},${p1.y}`;
+    }
+    const areaPath = `${linePath} L${pts[pts.length - 1].x},${padT + ch} L${pts[0].x},${padT + ch} Z`;
+    const dots = pts.map(p => `
+      <g data-tt="${esc(p.full)}" data-ts="${fmtTime(p.value)}">
+        <circle cx="${p.x}" cy="${p.y}" r="14" fill="transparent"/>
+        <circle class="area-dot" cx="${p.x}" cy="${p.y}" r="${p.isToday ? 4.5 : 3.5}" fill="${p.value > 0 ? 'var(--accent)' : 'var(--surface-2)'}" stroke="var(--surface)" stroke-width="2"/>
+        <text class="axis-lbl" x="${p.x}" y="${H - 10}" text-anchor="middle" style="fill:${p.isToday ? 'var(--text)' : 'var(--text-3)'}">${esc(p.label)}</text>
+      </g>`).join("");
+    body = `
+      <defs>
+        <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path d="${areaPath}" fill="url(#areaGrad)"/>
+      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>
+      ${dots}`;
+  }
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${grid}${avgLine}${body}</svg>`;
+  bindTooltips(el);
+}
+
+function renderDonut(sorted, totalSecs) {
+  const el = document.getElementById("donutPanel");
+  const active = sorted.filter(g => g.period_secs > 0);
+  if (!active.length || totalSecs <= 0) {
+    el.innerHTML = `<div class="empty" style="width:100%">Sin tiempo registrado en este periodo.</div>`;
+    return;
+  }
+  const top = active.slice(0, 5);
+  const rest = active.slice(5).reduce((s, g) => s + g.period_secs, 0);
+  const items = top.map((g, i) => ({ name: g.name, secs: g.period_secs, color: COLORS[i % COLORS.length] }));
+  if (rest > 0) items.push({ name: "Otros", secs: rest, color: "#52525b" });
+
+  const r = 64, c = 2 * Math.PI * r;
+  let offset = 0;
+  const segs = items.map((it, i) => {
+    const len = (it.secs / totalSecs) * c;
+    const gap = items.length > 1 ? 2.2 : 0;
+    const dash = Math.max(0.5, len - gap);
+    const pct = Math.round((it.secs / totalSecs) * 100);
+    const s = `<circle class="donut-seg" cx="84" cy="84" r="${r}" stroke="${it.color}" stroke-dasharray="${dash} ${c - dash}" stroke-dashoffset="${-offset}" data-idx="${i}" data-tt="${esc(it.name)}" data-ts="${fmtTime(it.secs)} · ${pct}%"/>`;
+    offset += len;
+    return s;
   }).join("");
+
+  const legend = items.map((it, i) => {
+    const pct = Math.round((it.secs / totalSecs) * 100);
+    return `
+      <div class="leg-row" data-idx="${i}">
+        <span class="leg-dot" style="background:${it.color}"></span>
+        <span class="leg-name">${esc(it.name)}</span>
+        <span class="leg-val">${fmtTime(it.secs)}</span>
+        <span class="leg-pct">${pct}%</span>
+      </div>`;
+  }).join("");
+
+  el.innerHTML = `
+    <div class="donut-wrap">
+      <svg viewBox="0 0 168 168">${segs}</svg>
+      <div class="donut-center">
+        <div class="dc-val tnum" id="dcVal">${fmtTime(totalSecs)}</div>
+        <div class="dc-lbl" id="dcLbl">Total</div>
+      </div>
+    </div>
+    <div class="legend">${legend}</div>`;
+
+  const dcVal = el.querySelector("#dcVal");
+  const dcLbl = el.querySelector("#dcLbl");
+  const allSegs = el.querySelectorAll(".donut-seg");
+  const highlight = idx => {
+    const it = items[idx];
+    dcVal.textContent = fmtTime(it.secs);
+    dcLbl.textContent = it.name;
+    allSegs.forEach(s => { s.style.opacity = s.dataset.idx == idx ? "1" : "0.28"; });
+  };
+  const reset = () => {
+    dcVal.textContent = fmtTime(totalSecs);
+    dcLbl.textContent = "Total";
+    allSegs.forEach(s => { s.style.opacity = "1"; });
+  };
+  el.querySelectorAll("[data-idx]").forEach(node => {
+    node.addEventListener("mouseenter", () => highlight(node.dataset.idx));
+    node.addEventListener("mouseleave", reset);
+  });
+  bindTooltips(el);
+}
+
+function renderHeatmap(agg) {
+  const el = document.getElementById("heatmap");
+  const today = todayStart();
+  const day = (today.getDay() + 6) % 7;
+  const start = new Date(today);
+  start.setDate(start.getDate() - day - 15 * 7);
+  const totalCells = 16 * 7;
+
+  const maxV = Math.max(1800, ...Object.values(agg));
+  let activeInRange = 0, cells = "";
+  for (let i = 0; i < totalCells; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = localDateKey(d);
+    const isFuture = d > today;
+    const v = agg[k] || 0;
+    if (!isFuture && v > 0) activeInRange++;
+    let cls = "hm-cell";
+    if (isFuture) cls += " future";
+    else if (v > 0) {
+      const r = v / maxV;
+      cls += r > 0.75 ? " l4" : r > 0.5 ? " l3" : r > 0.25 ? " l2" : " l1";
+    }
+    const label = `${d.getDate()} ${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`;
+    cells += `<div class="${cls}" ${isFuture ? "" : `data-tt="${esc(label)}" data-ts="${v > 0 ? fmtTime(v) : "Sin actividad"}"`}></div>`;
+  }
+  el.innerHTML = cells;
+  document.getElementById("hmSummary").textContent = `${activeInRange} días activos`;
+  document.getElementById("hmRange").textContent =
+    `${start.getDate()} ${MONTHS_ES[start.getMonth()]} – ${today.getDate()} ${MONTHS_ES[today.getMonth()]}`;
+  bindTooltips(el);
+}
+
+function renderWeekdays(agg) {
+  const totals = [0,0,0,0,0,0,0];
+  for (const [k, v] of Object.entries(agg)) totals[parseDateKey(k).getDay()] += v;
+  const maxV = Math.max(1, ...totals);
+  const peakIdx = totals.indexOf(maxV);
+  const el = document.getElementById("weekdayList");
+  el.innerHTML = WD_ORDER.map(wd => {
+    const v = totals[wd];
+    const pct = v > 0 ? Math.max(4, Math.round((v / maxV) * 100)) : 0;
+    const isPeak = v > 0 && wd === peakIdx;
+    return `
+      <div class="wd-row">
+        <div class="wd-lbl" style="color:${isPeak ? 'var(--text)' : 'var(--text-2)'}">${DAYS_SHORT[wd]}</div>
+        <div class="wd-track"><div class="wd-fill ${isPeak ? 'peak' : ''}" style="width:${pct}%"></div></div>
+        <div class="wd-val">${v > 0 ? fmtTime(v) : "—"}</div>
+      </div>`;
+  }).join("");
+  return { totals, peakIdx };
 }
 
 function render() {
@@ -1275,33 +1715,77 @@ function render() {
   toggleBtn.textContent = showHidden ? `Ocultar (${hiddenCount})` : `Ocultos (${hiddenCount})`;
   toggleBtn.classList.toggle("active", showHidden);
 
-  const visible = all
-    .filter(g => showHidden || !hiddenSet.has(g.key))
-    .map(g => ({ ...g, period_secs: gameSecondsInPeriod(g, periodMode) }));
+  const visibleAll = all.filter(g => showHidden || !hiddenSet.has(g.key));
+  const visible = visibleAll.map(g => ({ ...g, period_secs: gameSecondsInPeriod(g, periodMode) }));
+  const agg = aggregateDaily(visibleAll);
+  const streaks = computeStreaks(agg);
 
   const sortedByTime = [...visible].sort((a, b) => b.period_secs - a.period_secs);
   const totalSecs = visible.reduce((s, g) => s + g.period_secs, 0);
-  const totalToday = all.filter(g => showHidden || !hiddenSet.has(g.key)).reduce((s, g) => s + gameSecondsInPeriod(g, "today"), 0);
-  const totalWeek = all.filter(g => showHidden || !hiddenSet.has(g.key)).reduce((s, g) => s + gameSecondsInPeriod(g, "week"), 0);
-  const totalMonth = all.filter(g => showHidden || !hiddenSet.has(g.key)).reduce((s, g) => s + gameSecondsInPeriod(g, "month"), 0);
-  const totalLaunches = visible.reduce((s, g) => s + (g.launches || 0), 0);
+  const totalHist = visibleAll.reduce((s, g) => s + (g.playtime_secs || 0), 0);
+  const totalToday = visibleAll.reduce((s, g) => s + gameSecondsInPeriod(g, "today"), 0);
+  const totalWeek = visibleAll.reduce((s, g) => s + gameSecondsInPeriod(g, "week"), 0);
+  const totalMonth = visibleAll.reduce((s, g) => s + gameSecondsInPeriod(g, "month"), 0);
+  const totalLaunches = visibleAll.reduce((s, g) => s + (g.launches || 0), 0);
+  const avgSession = totalLaunches > 0 ? totalHist / totalLaunches : 0;
 
-  const periodNames = { all: "Total horas", month: "Este mes", week: "Últ. 7 días", today: "Hoy" };
-  document.getElementById("ringLabel").textContent = periodNames[periodMode];
+  const now = new Date();
+  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const monthActiveDays = Object.keys(agg).filter(k => k.startsWith(monthPrefix) && agg[k] > 0).length;
+
   document.getElementById("updatedAt").textContent =
-    `Actualizado: ${new Date(GENERATED_UNIX * 1000).toLocaleString("es-ES")}`;
-  document.getElementById("totalRing").textContent =
-    totalSecs >= 3600 ? `${(totalSecs / 3600).toFixed(1)}h` : `${Math.round(totalSecs / 60)}m`;
-  document.getElementById("totalRingSub").textContent = `${totalLaunches} sesiones`;
+    `Actualizado ${new Date(GENERATED_UNIX * 1000).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" })} · ${visibleAll.length} juegos`;
 
-  document.getElementById("top3Row").innerHTML = sortedByTime.slice(0, 3).map((g, i) => `
-    <div class="ring-mini" title="${esc(g.name)}">
-      <div class="mini-dot c${i}">${coverInner(g, "mini", (g.name || "?")[0].toUpperCase())}</div>
-      <div class="mini-hrs">${fmtTime(g.period_secs)}</div>
-      <div class="mini-name">${esc(g.name)}</div>
+  document.getElementById("kpiStrip").innerHTML = `
+    <div class="kpi">
+      <div class="kpi-label">Hoy</div>
+      <div class="kpi-val tnum">${fmtTime(totalToday)}</div>
+      <div class="kpi-meta">${totalToday > 0 ? "Activo hoy" : "Sin sesiones hoy"}</div>
     </div>
-  `).join("");
+    <div class="kpi">
+      <div class="kpi-label">7 días</div>
+      <div class="kpi-val tnum">${fmtTime(totalWeek)}</div>
+      <div class="kpi-meta">Media ${fmtTime(totalWeek / 7)}/día</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Este mes</div>
+      <div class="kpi-val tnum">${fmtTime(totalMonth)}</div>
+      <div class="kpi-meta">${monthActiveDays} ${monthActiveDays === 1 ? "día activo" : "días activos"}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Racha actual</div>
+      <div class="kpi-val tnum">${streaks.current} ${streaks.current === 1 ? "día" : "días"}</div>
+      <div class="kpi-meta">Mejor: ${streaks.best} ${streaks.best === 1 ? "día" : "días"}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Sesión media</div>
+      <div class="kpi-val tnum">${fmtTime(avgSession)}</div>
+      <div class="kpi-meta">${totalLaunches} sesiones · ${fmtTime(totalHist)} total</div>
+    </div>
+  `;
 
+  renderActivityChart(agg);
+  renderDonut(sortedByTime, totalSecs);
+  renderHeatmap(agg);
+  const { totals: wdTotals, peakIdx } = renderWeekdays(agg);
+
+  let peakDayKey = null, peakDayVal = 0;
+  for (const [k, v] of Object.entries(agg)) {
+    if (v > peakDayVal) { peakDayVal = v; peakDayKey = k; }
+  }
+  const peakDaySub = peakDayKey
+    ? (() => { const d = parseDateKey(peakDayKey); return `${d.getDate()} ${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`; })()
+    : "Sin datos";
+
+  const bySrc = {};
+  for (const g of visibleAll) {
+    const s = sourceLabel(g.exe_path);
+    bySrc[s] = (bySrc[s] || 0) + (g.playtime_secs || 0);
+  }
+  const topSrc = Object.entries(bySrc).sort((a, b) => b[1] - a[1])[0];
+  const topSrcPct = topSrc && totalHist > 0 ? Math.round((topSrc[1] / totalHist) * 100) : 0;
+
+  const periodNames = { all: "Total histórico", month: "Este mes", week: "Últimos 7 días", today: "Hoy" };
   const top = sortedByTime.find(g => g.period_secs > 0) || sortedByTime[0];
   const hero = document.getElementById("heroCard");
   if (top) {
@@ -1310,60 +1794,68 @@ function render() {
     const art = top.hero_rel || top.cover_rel;
     hero.innerHTML = `
       ${art ? `<img class="hero-art" src="${esc(art)}" alt="" onerror="this.remove()">` : ""}
-      <div class="hero-content">
-        <div>
-          <div class="hero-badges">
-            <span class="badge-yellow">★ #1 ${esc(periodNames[periodMode])}</span>
-            <span class="badge-dark">${esc(sourceLabel(top.exe_path))}</span>
-          </div>
-          <div class="hero-title">${esc(top.name)}</div>
-          <div class="hero-desc">
-            Representa el <strong>${pct}%</strong> en este periodo.
-            Última sesión: ${fmtRelative(top.last_played_unix)}.
-          </div>
-        </div>
-        <div class="hero-bottom">
-          <div class="hero-stats">
-            <span class="hero-chip">⏱ ${fmtTime(top.period_secs)}</span>
-            <span class="hero-chip-ghost">${top.launches} sesiones · ~${avg}/sesión</span>
-          </div>
-        </div>
+      <div class="hero-body">
+        <div class="eyebrow">● Más jugado · ${esc(periodNames[periodMode])}</div>
+        <div class="hero-title">${esc(top.name)}</div>
+      </div>
+      <div class="hero-meta">
+        <div class="hm-item"><span class="hm-k">Tiempo</span><span class="hm-v">${fmtTime(top.period_secs)}</span></div>
+        <div class="hm-item"><span class="hm-k">Cuota</span><span class="hm-v">${pct}%</span></div>
+        <div class="hm-item"><span class="hm-k">Sesiones</span><span class="hm-v">${top.launches}</span></div>
+        <div class="hm-item"><span class="hm-k">Media</span><span class="hm-v">${avg}</span></div>
+        <div class="hm-item"><span class="hm-k">Última vez</span><span class="hm-v">${fmtRelative(top.last_played_unix)}</span></div>
       </div>
     `;
   } else {
-    hero.innerHTML = `<div class="empty">Todavía no hay juegos visibles registrados.</div>`;
+    hero.innerHTML = `<div class="empty">Todavía no hay juegos registrados.</div>`;
   }
 
-  document.getElementById("kpiGrid").innerHTML = `
-    <div class="card kpi">
-      <div class="kpi-label">Hoy</div>
-      <div class="kpi-val">${fmtTime(totalToday)}</div>
-      <div class="kpi-sub">Sesiones del día</div>
+  document.getElementById("insightsGrid").innerHTML = `
+    <div class="insight-box">
+      <div class="ins-k">Día más activo</div>
+      <div class="ins-v">${wdTotals[peakIdx] > 0 ? DAYS_LONG[peakIdx] : "—"}</div>
+      <div class="ins-s">${wdTotals[peakIdx] > 0 ? fmtTime(wdTotals[peakIdx]) + " acumulados" : "Sin datos"}</div>
     </div>
-    <div class="card kpi">
-      <div class="kpi-label">Últimos 7 días</div>
-      <div class="kpi-val">${fmtTime(totalWeek)}</div>
-      <div class="kpi-sub">Media: ${fmtTime(totalWeek / 7)}/día</div>
+    <div class="insight-box">
+      <div class="ins-k">Pico diario</div>
+      <div class="ins-v tnum">${peakDayVal > 0 ? fmtTime(peakDayVal) : "—"}</div>
+      <div class="ins-s">${esc(peakDaySub)}</div>
     </div>
-    <div class="card kpi">
-      <div class="kpi-label">Este mes</div>
-      <div class="kpi-val">${fmtTime(totalMonth)}</div>
-      <div class="kpi-sub">${MONTHS_ES[new Date().getMonth()]} ${new Date().getFullYear()}</div>
+    <div class="insight-box">
+      <div class="ins-k">Días con actividad</div>
+      <div class="ins-v tnum">${streaks.activeDays}</div>
+      <div class="ins-s">Histórico registrado</div>
     </div>
-    <div class="card kpi">
-      <div class="kpi-label">Total histórico</div>
-      <div class="kpi-val">${fmtTime(all.filter(g => showHidden || !hiddenSet.has(g.key)).reduce((s,g)=>s+g.playtime_secs,0))}</div>
-      <div class="kpi-sub">${totalLaunches} sesiones totales</div>
+    <div class="insight-box">
+      <div class="ins-k">Origen principal</div>
+      <div class="ins-v">${topSrc ? esc(topSrc[0]) : "—"}</div>
+      <div class="ins-s">${topSrc ? topSrcPct + "% del total" : "Sin datos"}</div>
     </div>
   `;
 
-  renderChart(visible);
+  const sources = [...new Set(visibleAll.map(g => sourceLabel(g.exe_path)))].sort();
+  const srcBox = document.getElementById("sourceFilters");
+  if (sources.length > 1) {
+    srcBox.innerHTML = ["all", ...sources].map(s =>
+      `<button class="chip-btn ${sourceFilter === s ? "active" : ""}" data-src="${esc(s)}">${s === "all" ? "Todos" : esc(s)}</button>`
+    ).join("");
+    srcBox.querySelectorAll("[data-src]").forEach(btn => {
+      btn.addEventListener("click", () => { sourceFilter = btn.dataset.src; render(); });
+    });
+  } else {
+    srcBox.innerHTML = "";
+    sourceFilter = "all";
+  }
 
   const q = searchText.trim().toLowerCase();
-  let rows = visible.filter(g => !q || g.name.toLowerCase().includes(q));
+  let rows = visible.filter(g =>
+    (!q || g.name.toLowerCase().includes(q)) &&
+    (sourceFilter === "all" || sourceLabel(g.exe_path) === sourceFilter)
+  );
   rows.sort((a, b) => {
     if (sortMode === "recent") return (b.last_played_unix || 0) - (a.last_played_unix || 0);
     if (sortMode === "launches") return (b.launches || 0) - (a.launches || 0);
+    if (sortMode === "avg") return ((b.launches ? b.playtime_secs / b.launches : 0) - (a.launches ? a.playtime_secs / a.launches : 0));
     if (sortMode === "name") return a.name.localeCompare(b.name, "es");
     return b.period_secs - a.period_secs;
   });
@@ -1371,34 +1863,33 @@ function render() {
   const maxSecs = Math.max(1, ...visible.map(g => g.period_secs));
   const listEl = document.getElementById("gameList");
   if (!rows.length) {
-    listEl.innerHTML = `<div class="empty">No se encontraron juegos con ese filtro.</div>`;
+    listEl.innerHTML = `<div class="empty">No hay juegos que coincidan con el filtro.</div>`;
     return;
   }
 
   listEl.innerHTML = rows.map((g, idx) => {
     const pct = g.period_secs > 0 ? Math.max(3, Math.round((g.period_secs / maxSecs) * 100)) : 0;
-    const totalPct = totalSecs > 0 ? Math.round((g.period_secs / totalSecs) * 100) : 0;
+    const share = totalSecs > 0 ? Math.round((g.period_secs / totalSecs) * 100) : 0;
     const isHidden = hiddenSet.has(g.key);
-    const grad = PALETTE[idx % PALETTE.length];
+    const col = COLORS[idx % COLORS.length];
+    const avg = g.launches > 0 ? fmtTime(g.playtime_secs / g.launches) : "—";
     return `
-      <div class="row" style="opacity:${isHidden ? 0.55 : 1}">
-        <div class="cover" style="background:${grad}">${coverInner(g, "cover", (g.name || "?")[0].toUpperCase())}</div>
+      <div class="row" style="opacity:${isHidden ? 0.5 : 1}">
+        <div class="cover">${coverInner(g)}</div>
         <div style="min-width:0">
           <div class="g-name">${esc(g.name)}</div>
-          <div class="g-meta">${esc(sourceLabel(g.exe_path))} · ${fmtRelative(g.last_played_unix)}</div>
+          <div class="g-sub"><span class="src-pill">${esc(sourceLabel(g.exe_path))}</span><span>${fmtRelative(g.last_played_unix)}</span></div>
         </div>
-        <div class="bar-col">
-          <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${grad}"></div></div>
-          <div class="g-meta" style="margin-top:4px">${totalPct}% del periodo</div>
+        <div class="col-spark">${miniSparkline(g, col)}</div>
+        <div class="col-bar">
+          <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${col}"></div></div>
+          <div class="bar-lbl">${share}% del periodo</div>
         </div>
-        <div class="time-col">
-          <div>${fmtTime(g.period_secs)}</div>
-          <div class="time-sub">${g.launches > 0 ? "~" + fmtTime(g.playtime_secs / g.launches) + "/ses" : "—"}</div>
-        </div>
-        <div class="sessions-col">${g.launches} ${g.launches === 1 ? "sesión" : "sesiones"}</div>
-        <button class="hide-btn" data-key="${esc(g.key)}" title="${isHidden ? "Mostrar de nuevo" : "Ocultar de las estadísticas"}">${isHidden ? "👁" : "×"}</button>
-      </div>
-    `;
+        <div class="num-r bold">${fmtTime(g.period_secs)}</div>
+        <div class="num-r muted col-avg">${avg}</div>
+        <div class="num-r muted col-ses">${g.launches}</div>
+        <button class="hide-btn" data-key="${esc(g.key)}" title="${isHidden ? "Mostrar" : "Ocultar"}">${isHidden ? "↺" : "×"}</button>
+      </div>`;
   }).join("");
 
   listEl.querySelectorAll(".hide-btn").forEach(btn => {
@@ -1411,36 +1902,33 @@ function render() {
   });
 }
 
-document.getElementById("searchInput").addEventListener("input", e => {
-  searchText = e.target.value;
-  render();
-});
-document.getElementById("toggleHiddenBtn").addEventListener("click", () => {
-  showHidden = !showHidden;
-  render();
+document.getElementById("searchInput").addEventListener("input", e => { searchText = e.target.value; render(); });
+document.getElementById("toggleHiddenBtn").addEventListener("click", () => { showHidden = !showHidden; render(); });
+document.getElementById("themeBtn").addEventListener("click", () => {
+  applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 });
 document.querySelectorAll("[data-period]").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("[data-period]").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    periodMode = btn.dataset.period;
-    render();
+    btn.classList.add("active"); periodMode = btn.dataset.period; render();
   });
 });
 document.querySelectorAll("[data-chart]").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("[data-chart]").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    chartMode = btn.dataset.chart;
-    render();
+    btn.classList.add("active"); chartMode = btn.dataset.chart; render();
+  });
+});
+document.querySelectorAll("[data-ctype]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-ctype]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active"); chartType = btn.dataset.ctype; render();
   });
 });
 document.querySelectorAll("[data-sort]").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("[data-sort]").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    sortMode = btn.dataset.sort;
-    render();
+    btn.classList.add("active"); sortMode = btn.dataset.sort; render();
   });
 });
 
