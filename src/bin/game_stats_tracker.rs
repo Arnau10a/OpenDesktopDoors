@@ -264,18 +264,32 @@ fn spawn_cover_sync(shared: Arc<Mutex<TrackerState>>) {
             let slug = slugify(&name);
             let cover_dst = covers_dir.join(format!("{slug}.jpg"));
             let hero_dst = covers_dir.join(format!("{slug}_hero.jpg"));
+            let icon_dst = covers_dir.join(format!("{slug}_icon.bmp"));
 
             let mut got_c = cover_dst.exists();
             let mut got_h = hero_dst.exists();
+            let mut got_icon = icon_dst.exists();
 
             if (need_c && !got_c) || (need_h && !got_h) {
                 if let Some(appid) = search_steam_appid(&name) {
+                    let details_header = fetch_steam_header_url(&appid);
+
                     // Reuse existing OpenDesktopDoors cache if already downloaded
                     if need_c && !got_c {
                         if let Some(ref od) = odd_covers {
                             let src = od.join(format!("{appid}_cover.jpg"));
                             if src.exists() && fs::copy(&src, &cover_dst).is_ok() {
                                 got_c = true;
+                            }
+                        }
+                    }
+                    // Try hashed header_image from Steam appdetails first (works for newer games like 5152560 / 5467120)
+                    if need_c && !got_c {
+                        if let Some(ref url) = details_header {
+                            if let Some(bytes) = winhttp_get_url(url) {
+                                if fs::write(&cover_dst, bytes).is_ok() {
+                                    got_c = true;
+                                }
                             }
                         }
                     }
@@ -304,6 +318,15 @@ fn spawn_cover_sync(shared: Arc<Mutex<TrackerState>>) {
                         }
                     }
                     if need_h && !got_h {
+                        if let Some(ref url) = details_header {
+                            if let Some(bytes) = winhttp_get_url(url) {
+                                if fs::write(&hero_dst, bytes).is_ok() {
+                                    got_h = true;
+                                }
+                            }
+                        }
+                    }
+                    if need_h && !got_h {
                         for p in [
                             format!("/store_item_assets/steam/apps/{appid}/library_hero.jpg"),
                             format!("/steam/apps/{appid}/library_hero.jpg"),
@@ -320,12 +343,30 @@ fn spawn_cover_sync(shared: Arc<Mutex<TrackerState>>) {
                 }
             }
 
-            if (need_c && got_c) || (need_h && got_h) {
+            // Fallback: extract crisp icon directly from the game's .exe when no web cover was found
+            if need_c && !got_c && !got_icon {
+                let exe_str = {
+                    let guard = shared.lock().unwrap();
+                    guard.db.games.get(&key).map(|g| g.exe_path.clone())
+                };
+                if let Some(exe) = exe_str {
+                    if extract_exe_icon_bmp(Path::new(&exe), &icon_dst) {
+                        got_icon = true;
+                    }
+                }
+            }
+
+            if (need_c && (got_c || got_icon)) || (need_h && got_h) {
                 let mut guard = shared.lock().unwrap();
                 if let Some(g) = guard.db.games.get_mut(&key) {
-                    if got_c && g.cover_rel.is_none() {
-                        g.cover_rel = Some(format!("covers/{slug}.jpg"));
-                        any_updated = true;
+                    if g.cover_rel.is_none() {
+                        if got_c {
+                            g.cover_rel = Some(format!("covers/{slug}.jpg"));
+                            any_updated = true;
+                        } else if got_icon {
+                            g.cover_rel = Some(format!("covers/{slug}_icon.bmp"));
+                            any_updated = true;
+                        }
                     }
                     if got_h && g.hero_rel.is_none() {
                         g.hero_rel = Some(format!("covers/{slug}_hero.jpg"));
@@ -362,6 +403,120 @@ fn search_steam_appid(game_name: &str) -> Option<String> {
     let resp: SteamSearchResp = serde_json::from_slice(&bytes).ok()?;
     let first = resp.items?.into_iter().next()?;
     Some(first.id.to_string())
+}
+
+fn fetch_steam_header_url(appid: &str) -> Option<String> {
+    let path = format!("/api/appdetails?appids={appid}");
+    let bytes = winhttp_get("store.steampowered.com", &path)?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let entry = val.get(appid)?;
+    let data = entry.get("data")?;
+    data.get("header_image")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+fn winhttp_get_url(url: &str) -> Option<Vec<u8>> {
+    let stripped = url.strip_prefix("https://")?;
+    let slash = stripped.find('/')?;
+    let host = &stripped[..slash];
+    let path = &stripped[slash..];
+    winhttp_get(host, path)
+}
+
+fn extract_exe_icon_bmp(exe_path: &Path, dst: &Path) -> bool {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    };
+
+    if !exe_path.exists() {
+        return false;
+    }
+
+    let wide = to_wide_null(&exe_path.to_string_lossy());
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let ok = (|| -> Option<Vec<u8>> {
+            let factory: IShellItemImageFactory =
+                SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+            let hbmp = factory
+                .GetImage(
+                    SIZE { cx: 256, cy: 256 },
+                    SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
+                )
+                .ok()?;
+
+            let mut bm = BITMAP::default();
+            let got = GetObjectW(
+                hbmp.into(),
+                std::mem::size_of::<BITMAP>() as i32,
+                Some(&mut bm as *mut _ as *mut _),
+            );
+            if got == 0 {
+                let _ = DeleteObject(hbmp.into());
+                return None;
+            }
+            let w = bm.bmWidth.max(1);
+            let h = bm.bmHeight.abs().max(1);
+            let mut bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: h, // bottom-up for standard BMP
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut pixels = vec![0u8; (w * h * 4) as usize];
+            let hdc = CreateCompatibleDC(None);
+            let lines = GetDIBits(
+                hdc,
+                hbmp,
+                0,
+                h as u32,
+                Some(pixels.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
+            let _ = DeleteDC(hdc);
+            let _ = DeleteObject(hbmp.into());
+            if lines == 0 {
+                return None;
+            }
+
+            let file_size = (54 + pixels.len()) as u32;
+            let mut out = Vec::with_capacity(file_size as usize);
+            out.extend_from_slice(b"BM");
+            out.extend_from_slice(&file_size.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&54u32.to_le_bytes());
+            out.extend_from_slice(&40u32.to_le_bytes());
+            out.extend_from_slice(&w.to_le_bytes());
+            out.extend_from_slice(&h.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&32u16.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(pixels.len() as u32).to_le_bytes());
+            out.extend_from_slice(&[0u8; 16]);
+            out.extend_from_slice(&pixels);
+            Some(out)
+        })();
+        CoUninitialize();
+
+        if let Some(bytes) = ok {
+            return fs::write(dst, bytes).is_ok();
+        }
+        false
+    }
 }
 
 fn url_encode(s: &str) -> String {
@@ -537,7 +692,30 @@ fn classify_game_exe(exe: &Path) -> Option<String> {
         }
     }
 
+    if let Some(pos) = lower.find("\\epic games\\") {
+        let after = &full[pos + "\\epic games\\".len()..];
+        let folder = after.split('\\').next().unwrap_or("");
+        if !folder.is_empty() && !folder.eq_ignore_ascii_case("launcher") {
+            return Some(normalize_epic_folder(folder));
+        }
+    }
+
+    if let Some(pos) = lower.find("\\riot games\\") {
+        let after = &full[pos + "\\riot games\\".len()..];
+        let folder = after.split('\\').next().unwrap_or("");
+        if !folder.is_empty() && !folder.eq_ignore_ascii_case("riot client") {
+            return Some(folder.to_string());
+        }
+    }
+
     None
+}
+
+fn normalize_epic_folder(folder: &str) -> String {
+    match folder.to_ascii_lowercase().as_str() {
+        "rocketleague" => "Rocket League".to_string(),
+        _ => clean_name(folder),
+    }
 }
 
 fn clean_name(raw: &str) -> String {
@@ -819,16 +997,16 @@ const STATS_HTML_TEMPLATE: &str = r##"<!DOCTYPE html>
   .row {
     background: var(--bg-row); border: 1px solid rgba(255, 220, 220, 0.07);
     border-radius: 16px; padding: 10px 16px;
-    display: grid; grid-template-columns: 48px 1.4fr 1.6fr 96px 86px 40px;
+    display: grid; grid-template-columns: 92px 1.4fr 1.6fr 96px 86px 40px;
     align-items: center; gap: 14px; transition: 0.16s ease;
   }
   .row:hover { background: var(--bg-row-hover); border-color: rgba(232, 84, 84, 0.45); transform: translateY(-1px); }
   @media (max-width: 760px) {
-    .row { grid-template-columns: 48px 1fr auto; }
+    .row { grid-template-columns: 92px 1fr auto; }
     .bar-col, .sessions-col { display: none; }
   }
   .cover {
-    width: 48px; height: 68px; border-radius: 10px; overflow: hidden;
+    width: 92px; height: 48px; border-radius: 10px; overflow: hidden;
     display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff;
     box-shadow: 0 6px 16px rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.12);
     background: #2b1318;
@@ -983,6 +1161,8 @@ function fmtRelative(unix) {
 function sourceLabel(path) {
   const p = (path || "").toLowerCase();
   if (p.includes("\\steamapps\\common\\")) return "Steam";
+  if (p.includes("\\epic games\\")) return "Epic Games";
+  if (p.includes("\\riot games\\")) return "Riot Games";
   if (p.startsWith("d:\\games\\")) return "D:\\Games";
   return "PC";
 }
